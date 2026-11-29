@@ -2296,6 +2296,18 @@ static class Anim
         return cur;
     }
 
+    // Экспоненциальное сглаживание: значение подходит к цели БЫСТРО в
+    // начале и мягко «дотормаживает» в конце — это и есть ease-out,
+    // которого не даёт линейный Step. k — доля остатка за кадр (0..1):
+    // 0.18 ≈ 180 мс до почти-цели при 60 Гц, что попадает в диапазон
+    // 150–300 мс из дизайн-системы.
+    public static float Ease(float cur, float target, float k)
+    {
+        float d = target - cur;
+        if (Math.Abs(d) < 0.004f) return target;
+        return cur + d * k;
+    }
+
     public static bool Near(float a, float b) { return Math.Abs(a - b) < 0.004f; }
 }
 
@@ -2504,6 +2516,55 @@ static partial class Ui
     public static readonly Color Surface = Color.FromArgb(10, 6, 24);
     public static readonly Color SurfaceHi = Color.FromArgb(18, 12, 36);
     public static readonly Color Line = Color.FromArgb(35, 20, 60);
+
+    // ---------- ДИЗАЙН-СИСТЕМА: отступы, радиусы, длительности ----------
+    // Раньше «магические» числа (12/14/16/20) были рассыпаны по коду, и
+    // одинаковые по смыслу элементы получали разные отступы. Здесь
+    // единственный источник правды: меняешь здесь — меняется везде.
+    public static class Space
+    {
+        public const int Xs = 4;    // внутри одной строки
+        public const int Sm = 8;    // между соседними элементами
+        public const int Md = 12;   // внутри карточки
+        public const int Lg = 16;   // между блоками
+        public const int Xl = 24;   // между разделами
+    }
+
+    public static class Rad
+    {
+        public const int Pill = 999;  // «таблетка»: радиус = половина высоты
+        public const int Sm = 8;      // кнопки внутри карточек
+        public const int Md = 10;     // чипы, поля ввода
+        public const int Lg = 14;     // карточки
+        public const int Xl = 16;     // крупные панели, витрина
+    }
+
+    public static class Dur
+    {
+        // Длительности в кадрах при 16 мс: 150–300 мс из ТЗ.
+        public const float Fast = 0.26f;    // ~150 мс: hover, press
+        public const float Normal = 0.18f;  // ~220 мс: переключения
+        public const float Slow = 0.12f;    // ~300 мс: появление раздела
+    }
+
+    // Единая «стеклянная» подложка для элементов поверх градиента:
+    // слабый вертикальный градиент с подтоном акцента и верхний блик.
+    // Одна функция вместо копий по контролам — пункты меню, чипы и
+    // плитки теперь выглядят одинаково.
+    public static void GlassFill(Graphics g, GraphicsPath path, RectangleF r, float strength)
+    {
+        int aTop = (int)(13 * strength);
+        int aBot = (int)(5 * strength);
+        using (LinearGradientBrush b = new LinearGradientBrush(
+            r, Color.FromArgb(aTop, 176, 154, 255),
+               Color.FromArgb(aBot, 140, 120, 230), 90f))
+            g.FillPath(b, path);
+        using (Pen pen = new Pen(Color.FromArgb((int)(26 * strength), 220, 210, 255), 1f))
+        {
+            pen.Alignment = PenAlignment.Inset;
+            g.DrawPath(pen, path);
+        }
+    }
 
     public static Color Hsb(float h, float s, float br)
     {
@@ -3299,8 +3360,8 @@ class NavButton : Button
         animTick = new Action(delegate
         {
             if (IsDisposed || !IsHandleCreated) { StopAnim(); return; }
-            float ns = Anim.Step(selC, selState ? 1f : 0f, 0.18f);
-            float nh = Anim.Step(hovC, hover ? 1f : 0f, 0.18f);
+            float ns = Anim.Ease(selC, selState ? 1f : 0f, Ui.Dur.Normal);
+            float nh = Anim.Ease(hovC, hover ? 1f : 0f, Ui.Dur.Fast);
             bool ch = !Anim.Near(ns, selC) || !Anim.Near(nh, hovC);
             selC = ns; hovC = nh;
             if (ch) Invalidate();
@@ -3397,25 +3458,11 @@ class NavButton : Button
             }
             else
             {
-                // Обычный пункт: стеклянная подложка. На почти чёрном
-                // сайдбаре сплошная белая заливка читается серым
-                // прямоугольником, поэтому берём очень слабый
-                // вертикальный градиент с фиолетовым подтоном (он
-                // поддерживает цвет акцента) и тонкий блик по верхней
-                // кромке — так плашка выглядит стеклом, а не наклейкой.
-                int aTop = (int)(13 + 26 * hovC);
-                int aBot = (int)(5 + 14 * hovC);
-                RectangleF fr = body;
-                using (LinearGradientBrush b = new LinearGradientBrush(
-                    fr, Color.FromArgb(aTop, 176, 154, 255),
-                        Color.FromArgb(aBot, 140, 120, 230), 90f))
-                    g.FillPath(b, p);
-                // верхний блик — «толщина стекла»
-                using (Pen pen = new Pen(Color.FromArgb((int)(26 + 34 * hovC), 220, 210, 255), 1f))
-                {
-                    pen.Alignment = PenAlignment.Inset;
-                    g.DrawPath(pen, p);
-                }
+                // Обычный пункт: стеклянная подложка из общей дизайн-системы.
+                // На почти чёрном сайдбаре сплошная заливка читалась серым
+                // прямоугольником; общий GlassFill даёт ту же «стеклянность»,
+                // что у чипов и плиток, и пункт растворяется в панели.
+                Ui.GlassFill(g, p, body, 1f + hovC * 1.6f);
             }
         }
 
@@ -3502,7 +3549,7 @@ class RoundedPanel : Panel
         animTick = new Action(delegate
         {
             if (IsDisposed || !IsHandleCreated) { StopAnim(); return; }
-            float nh = Anim.Step(hovC, ClientRectangle.Contains(PointToClient(Cursor.Position)) ? 1f : 0f, 0.20f);
+            float nh = Anim.Ease(hovC, ClientRectangle.Contains(PointToClient(Cursor.Position)) ? 1f : 0f, Ui.Dur.Fast);
             bool chg = !Anim.Near(nh, hovC);
             hovC = nh;
             if (chg) Invalidate();
@@ -4532,7 +4579,7 @@ class Dropdown : Control
         animTick = new Action(delegate
         {
             if (IsDisposed || !IsHandleCreated) { StopAnim(); return; }
-            float nh = Anim.Step(hovC, hover ? 1f : 0f, 0.25f);
+            float nh = Anim.Ease(hovC, hover ? 1f : 0f, Ui.Dur.Fast);
             bool chg = !Anim.Near(nh, hovC);
             hovC = nh;
             if (chg) Invalidate();
@@ -4861,6 +4908,106 @@ class ModernProgress : Control
             Ui.Glow2(g, new RectangleF(w - Height * 2.2f, -Height * 0.9f, Height * 4.4f, Height * 2.8f),
                 Ui.Accent1, 120);
         }
+    }
+}
+
+// ================================================================
+//  СКЕЛЕТОН КАРТОЧКИ
+//
+//  Пока список версий грузится, вместо пустого экрана показываются
+//  серые «болванки» нужного размера с бегущим бликом. Это дешевле и
+//  понятнее спиннера: видно, что появится и где, а вёрстка не прыгает
+//  в момент прихода данных.
+// ================================================================
+class SkeletonCard : Control
+{
+    float phase = 0f;
+    Action tick;
+
+    public SkeletonCard()
+    {
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint
+            | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // блик двигается общим таймером анимаций: десяток скелетонов на
+        // своих таймерах — лишняя нагрузка
+        if (tick == null)
+        {
+            tick = new Action(delegate
+            {
+                if (IsDisposed || !IsHandleCreated) { Anim.Unsub(tick); return; }
+                phase += 0.06f;
+                if (phase > 2.2f) phase -= 2.2f;
+                Invalidate();
+            });
+        }
+        Anim.Sub(tick);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (tick != null) { try { Anim.Unsub(tick); } catch { } tick = null; }
+        base.Dispose(disposing);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Rectangle r = ClientRectangle;
+        if (r.Width < 8 || r.Height < 8) return;
+
+        using (GraphicsPath cp = Ui.RoundRect(new RectangleF(r.X, r.Y, r.Width, r.Height), 14f))
+        {
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(18, 14, 34)))
+                g.FillPath(b, cp);
+
+            GraphicsState st = g.Save();
+            g.SetClip(cp);
+
+            int artH = (int)(r.Height * 0.56f);
+            SkelBlock(g, new Rectangle(0, 0, r.Width, artH), 0.9f);
+            SkelBlock(g, new Rectangle(11, artH + 8, (int)(r.Width * 0.42f), 18), 1.4f);
+            SkelBlock(g, new Rectangle(11, artH + 34, (int)(r.Width * 0.62f), 11), 1.1f);
+            SkelBlock(g, new Rectangle(11, r.Height - 40, r.Width - 22 - 38, 30), 1.2f);
+
+            int bandW = Math.Max(60, r.Width / 2);
+            int x = (int)(phase * r.Width) - bandW;
+            using (LinearGradientBrush sh = new LinearGradientBrush(
+                new Rectangle(x, 0, bandW, r.Height),
+                Color.FromArgb(0, 255, 255, 255),
+                Color.FromArgb(0, 255, 255, 255), 0f))
+            {
+                ColorBlend cb = new ColorBlend(3);
+                cb.Colors = new Color[] {
+                    Color.FromArgb(0, 255, 255, 255),
+                    Color.FromArgb(18, 255, 255, 255),
+                    Color.FromArgb(0, 255, 255, 255) };
+                cb.Positions = new float[] { 0f, 0.5f, 1f };
+                sh.InterpolationColors = cb;
+                g.FillRectangle(sh, x, 0, bandW, r.Height);
+            }
+            g.Restore(st);
+        }
+
+        using (Pen pen = new Pen(Ui.Line, 1f))
+        using (GraphicsPath bp = Ui.RoundRect(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 14f))
+            g.DrawPath(pen, bp);
+    }
+
+    static void SkelBlock(Graphics g, Rectangle b, float tone)
+    {
+        if (b.Width < 2 || b.Height < 2) return;
+        int a = (int)(22 * tone);
+        using (GraphicsPath p = Ui.RoundRect(new RectangleF(b.X, b.Y, b.Width, b.Height),
+                 Math.Min(6f, b.Height / 2f)))
+        using (SolidBrush br = new SolidBrush(Color.FromArgb(a, 200, 196, 220)))
+            g.FillPath(br, p);
     }
 }
 
@@ -9201,6 +9348,9 @@ partial class LauncherForm : Form
     void LoadVersions(int gen)
     {
         SetStatus("Получаю версии…", true, StatusKind.Working);
+        // Скелетоны сразу: пока идёт сеть, список не выглядит пустым.
+        try { ShowSkeletons(); } catch { }
+        Application.DoEvents();
         List<GridItem> items = new List<GridItem>();
         try
         {
@@ -9217,7 +9367,7 @@ partial class LauncherForm : Form
                 List<string> installed = Mc.GetInstalledVersions();
                 foreach (string iv in installed) items.Add(new GridItem(iv, true));
                 FillGrid(items);
-                SetStatus("Нет интернета, показываю установленные", false);
+                SetStatus("Нет интернета — показаны установленные версии", false);
             }
             catch (Exception ex2) { SetStatus("Ошибка: " + ex2.Message, false); }
         }
@@ -10057,6 +10207,45 @@ partial class LauncherForm : Form
         cacheInst = new List<string>(installed);
         cacheRel = new List<string>(releases);
         BuildRowsFiltered(SearchQuery());
+    }
+
+    // Скелетоны на время загрузки: та же сетка, что у настоящих карточек,
+    // поэтому контент не «прыгает» в момент прихода данных.
+    void ShowSkeletons()
+    {
+        try
+        {
+            if (verList == null || verList.IsDisposed) return;
+            verList.Controls.Clear();
+            int listW = listWForVerList();
+            int gap = 12;
+            int columns = listW >= 900 ? 4 : (listW >= 600 ? 3 : 2);
+            int cardW = (listW - 40 - (columns - 1) * gap) / columns;
+            if (cardW < 128) cardW = 128;
+            int artH = (int)(cardW * 0.62f);
+            if (artH < 92) artH = 92;
+            if (artH > 132) artH = 132;
+            int cardH = artH + 100;
+            int n = columns * 2;
+            for (int i = 0; i < n; i++)
+            {
+                SkeletonCard sk = new SkeletonCard();
+                sk.Size = new Size(cardW, cardH);
+                sk.Margin = new Padding(0, 0, gap, gap);
+                verList.Controls.Add(sk);
+            }
+            verList.ResetScroll();
+        }
+        catch { }
+    }
+
+    // Ширина списка версий для расчёта сетки (та же логика, что в карточках)
+    int listWForVerList()
+    {
+        int w = 660;
+        try { w = verList.ClientSize.Width; } catch { }
+        if (w < 320) w = 320;
+        return w;
     }
 
     void BuildRowsFiltered(string filter)
