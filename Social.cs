@@ -486,6 +486,8 @@ partial class LauncherForm
 
     // отладка снимков: --shot-run ... capetab:1 — открыть нужный фильтр «Плащей»
     public static int DbgCapeTab = -1;
+    // Ракурс фигуры на витрине для снимков; float.MinValue — «не задан»
+    public static float DbgHeroYaw = float.MinValue;
 
     List<Control> friendsUi = new List<Control>();
     List<Control> capesUi = new List<Control>();

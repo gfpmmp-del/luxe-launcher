@@ -8051,6 +8051,14 @@ partial class LauncherForm : Form
         return view;
     }
 
+    // --shot-run ... heroyaw:N — повернуть фигуру на витрине перед снимком.
+    // Нужно, чтобы проверить вращение без ручной мыши.
+    public void DebugHeroYaw(float deg)
+    {
+        if (InvokeRequired) { Invoke(new Action<float>(DebugHeroYaw), deg); return; }
+        try { if (banner != null) banner.DebugSetYaw(deg); } catch { }
+    }
+
     // Дамп дерева контролов: помогает понять, что реально лежит поверх формы
     // Прокрутить активный список в низ/верх (проверка скролла)
     // target: -1 верх, 1 низ, 0 середина
@@ -11327,6 +11335,12 @@ static class Program
                         // toast:N - показать плашку «Загрузка» с N процентами
                         try { Cfg.DbgToast = Convert.ToInt32(a.Substring(6)); } catch { }
                     }
+                    else if (a.StartsWith("heroyaw:"))
+                    {
+                        // heroyaw:N - повернуть фигуру на витрине (снимки)
+                        try { LauncherForm.DbgHeroYaw = Convert.ToSingle(a.Substring(8),
+                            System.Globalization.CultureInfo.InvariantCulture); } catch { }
+                    }
                     else if (a.StartsWith("shotwait:"))
                     {
                         // shotwait:N - подождать N секунд перед снимком
@@ -11487,9 +11501,15 @@ static class Program
                             LauncherForm.DbgAccount = -1;
                             try { f.DebugOpenAccount(am); } catch { }
                         }
-                        if (Cfg.DbgToast >= 0 && ticks >= 2)
+                        // ракурс фигуры на витрине — выставляем перед снимком
+                        if (LauncherForm.DbgHeroYaw != float.MinValue && ticks >= 2)
                         {
-                            int tp = Cfg.DbgToast;
+                            float hy = LauncherForm.DbgHeroYaw;
+                            LauncherForm.DbgHeroYaw = float.MinValue;
+                            try { f.DebugHeroYaw(hy); } catch { }
+                        }
+                        if (Cfg.DbgToast >= 0 && ticks >= 2)
+                        {                            int tp = Cfg.DbgToast;
                             Cfg.DbgToast = -1;
                             try
                             {

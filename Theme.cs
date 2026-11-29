@@ -2174,6 +2174,19 @@ class HeroPanel : RoundedPanel
         }
     }
 
+    // Хук отладки: задать ракурс фигуры напрямую (снимки через --shot-run)
+    public void DebugSetYaw(float deg)
+    {
+        figYaw = deg;
+        figVel = 0f;
+        // -1 отключает авто-возврат к базовому ракурсу: условие в таймере —
+        // figIdle >= 0. Раньше здесь стояло 9999, и таймер сразу считал,
+        // что «простой истёк», и откатывал фигуру назад — снимок выходил
+        // всегда с одного и того же ракурса.
+        figIdle = -1;
+        Invalidate();
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing && skyCache != null) { skyCache.Dispose(); skyCache = null; }
