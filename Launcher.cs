@@ -2245,7 +2245,11 @@ static class Anim
         if (t == null)
         {
             t = new System.Windows.Forms.Timer();
-            // 16 мс ≈ 60 Hz — стабильная частота без перегрузки UI-потока
+            // 16 мс ≈ 60 Hz — стабильная частота без перегрузки UI-потока.
+            // timeBeginPeriod(1) обязателен: без него системный таймер
+            // Windows тикает с точностью ~15 мс, и «60 Гц» превращается
+            // в рваные 30–40 — именно это читалось как лаги кнопок.
+            BoostTimer();
             t.Interval = 16;
             t.Tick += delegate
             {
@@ -5043,14 +5047,17 @@ class LogoBadge : Control
     public LogoBadge()
     {
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        // непрозрачный фон: иначе WinForms печатает фон родителя и на
-        // сайдбаре оседают «призраки» соседних контролов
-        BackColor = Ui.Side;
+        // Прозрачный фон: логотип рисуется прямо НА панели. Раньше здесь
+        // стояла заливка Ui.Side, и вокруг знака оставался тёмный
+        // квадрат, который на градиентном сайдбаре выглядел как заплатка.
+        SetStyle(ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent;
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        using (SolidBrush bg = new SolidBrush(Ui.Side))
-            e.Graphics.FillRectangle(bg, ClientRectangle);
+        // Свой прямоугольник НЕ заливаем: предок уже нарисовал градиент,
+        // знак ложится поверх него. Кэш Logomark стеклянный — там тоже
+        // нет непрозрачной подложки.
         Art.Logomark(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1));
     }
 }
@@ -5844,7 +5851,9 @@ partial class LauncherForm : Form
         lblLogoName.Text = "Luxe Launcher";
         lblLogoName.Font = Ui.Font(12.5f, FontStyle.Bold);
         lblLogoName.ForeColor = Ui.Txt;
-        lblLogoName.BackColor = Ui.Side;
+        // Прозрачный фон: на градиентной панели непрозрачная плашка под
+        // названием читалась чёрным прямоугольником рядом с логотипом.
+        lblLogoName.BackColor = Color.Transparent;
         lblLogoName.AutoSize = false;
         lblLogoName.Location = new Point(68, 20);
         lblLogoName.Size = new Size(152, 22);
@@ -5857,7 +5866,7 @@ partial class LauncherForm : Form
         lblLogoSub.Text = "MINECRAFT LAUNCHER";
         lblLogoSub.Font = Ui.Font(7, FontStyle.Bold);
         lblLogoSub.ForeColor = Ui.GrayDim;
-        lblLogoSub.BackColor = Ui.Side;
+        lblLogoSub.BackColor = Color.Transparent;
         lblLogoSub.AutoSize = false;
         lblLogoSub.Location = new Point(68, 41);
         lblLogoSub.Size = new Size(152, 16);
@@ -6366,21 +6375,14 @@ partial class LauncherForm : Form
         // раньше здесь была своя копия формул, и она разошлась с HomeLayout.
         HomeMetrics hm0 = Metrics(H - BotH);
         int premH = hm0.PremH;
-        int newsH = hm0.NewsH;
         int quickH = hm0.QuickH;
-        int premY = newsH + 12;
+        int premY = 0;
         int quickY = premY + premH + 12;
 
-        newsRightCard = new RoundedPanel();
-        newsRightCard.Radius = 14;
-        newsRightCard.BackColor = Ui.Card;
-        newsRightCard.Border = Ui.Line;
-        newsRightCard.Glass = false;
-        newsRightCard.Location = new Point(0, 0);
-        newsRightCard.Size = new Size(RightW, newsH);
-        newsRightCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        rightCol.Controls.Add(newsRightCard);
-        BuildRightNews();
+        // Новостная лента переехала целиком в раздел «Новости»: на главной
+        // она дублировала тот же список и отнимала высоту у «Быстрого
+        // запуска». Контрол больше не создаём.
+        newsRightCard = null;
 
         premiumCard = new RoundedPanel();
         premiumCard.Radius = 14;
@@ -7265,14 +7267,14 @@ partial class LauncherForm : Form
         // «Быстрый запуск»: шапка 40 + 3 строки (мин 36) + зазоры
         // + кнопка 36 + нижнее поле 12
         int quickMin = 40 + 3 * 36 + 8 + 36 + 12;      // 204
-        // Новости: шапка 44 + 3 строки (мин 54) + зазоры + поле
-        int newsMin = 44 + 3 * 54 + 16 + 12;           // 234
         m.PopH = 110;
 
-        int spare = rightH - 24 - 30;                   // минус зазор и строка статуса
-        m.NewsH = Math.Min(372, spare - quickMin - m.PremH - 24);
-        if (m.NewsH < newsMin) m.NewsH = Math.Min(372, Math.Max(newsMin, spare - quickMin - m.PremH - 24));
-        m.QuickH = spare - m.NewsH - m.PremH - 24;
+        // Ленты новостей на главной больше нет (новости живут только в
+        // своём разделе), поэтому колонка делится на две карточки:
+        // Premium сверху и «Быстрый запуск» на всё оставшееся место.
+        m.NewsH = 0;
+        int spare = rightH - 24;                        // минус зазор между карточками
+        m.QuickH = spare - m.PremH - 12;
         if (m.QuickH < quickMin) m.QuickH = quickMin;
         return m;
     }
@@ -7375,12 +7377,20 @@ partial class LauncherForm : Form
             HomeMetrics hm = Metrics(H - BotH);
             int premH = hm.PremH;
             int newsH = hm.NewsH;
+
+            // Новостной ленты на главной больше нет: она дублировала раздел
+            // «Новости». Колонка — Premium и «Быстрый запуск»; если по какой-то
+            // причине новостная карточка осталась, она скрыта.
+            if (newsRightCard != null)
+            {
+                newsRightCard.Visible = false;
+                newsRightCard.Size = new Size(RightW, 1);
+            }
+
             int quickH = hm.QuickH;
-            int premY = newsH + 12;
+            int premY = 0;
             int quickY = premY + premH + 12;
 
-            newsRightCard.Location = new Point(0, 0);
-            newsRightCard.Size = new Size(RightW, newsH);
             premiumCard.Location = new Point(0, premY);
             premiumCard.Size = new Size(RightW, premH);
             quickCard.Location = new Point(0, quickY);

@@ -807,9 +807,13 @@ static class Art
         }
         try
         {
-            Bitmap bmp = new Bitmap(r.Width, r.Height);
+            // 32bppArgb с прозрачным фоном: обычный Bitmap(w,h) создаёт
+            // непрозрачную чёрную картинку, и логотип ложился на неё
+            // чёрным квадратом (это было видно на градиентном сайдбаре).
+            Bitmap bmp = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (Graphics sg = Graphics.FromImage(bmp))
             {
+                sg.Clear(Color.Transparent);
                 sg.SmoothingMode = SmoothingMode.AntiAlias;
                 sg.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 DrawLogo(sg, r.Width, r.Height);
@@ -843,32 +847,20 @@ static class Art
         float S = Math.Min(w, h);
         float ox = (w - S) * 0.5f;
         float oy = (h - S) * 0.5f;
-        float rad = S * 0.30f;
-        RectangleF rf = new RectangleF(ox, oy, S, S);
 
-        // ---- плитка ----
-        using (GraphicsPath tile = Ui.RoundRect(rf, rad))
+        // Раньше знак лежал на непрозрачной скруглённой плитке — на
+        // градиентном сайдбаре она читалась как чужой чёрный квадрат.
+        // Теперь плитки нет вовсе: только мягкое свечение под знаком,
+        // сам знак и искра. Фон остаётся фоном панели.
+        using (GraphicsPath glowShape = new GraphicsPath())
         {
-            using (LinearGradientBrush b = new LinearGradientBrush(
-                new RectangleF(ox, oy, S, S),
-                Color.FromArgb(44, 30, 104), Color.FromArgb(18, 13, 46), 108f))
-                g.FillPath(b, tile);
-
-            // радиальная подсветка внутри плитки: PathGradientBrush по
-            // самой плитке — ореол не может вытечь за скругление
-            using (PathGradientBrush pg = new PathGradientBrush(tile))
+            glowShape.AddEllipse(ox + S * 0.06f, oy + S * 0.10f, S * 0.88f, S * 0.86f);
+            using (PathGradientBrush pg = new PathGradientBrush(glowShape))
             {
-                pg.CenterPoint = new PointF(ox + S * 0.5f, oy + S * 0.34f);
-                pg.CenterColor = Color.FromArgb(190, 126, 104, 255);
-                pg.SurroundColors = new Color[] { Color.FromArgb(0, 126, 104, 255) };
-                g.FillPath(pg, tile);
+                pg.CenterColor = Color.FromArgb(120, 132, 96, 255);
+                pg.SurroundColors = new Color[] { Color.FromArgb(0, 132, 96, 255) };
+                g.FillPath(pg, glowShape);
             }
-
-            // низ плитки темнее — знак «стоит» на подставке
-            using (LinearGradientBrush vb = new LinearGradientBrush(
-                new RectangleF(ox, oy + S * 0.55f, S, S * 0.45f),
-                Color.FromArgb(0, 6, 3, 20), Color.FromArgb(130, 6, 3, 20), 90f))
-                g.FillPath(vb, tile);
         }
 
         // ---- призма «L» ----
@@ -944,10 +936,21 @@ static class Art
             g.DrawLine(pen, front[5], front[0]);
         }
 
-        // ---- искра в верхнем правом углу плитки ----
+        // ---- искра в верхнем правом углу ----
         float sx = ox + S * 0.775f, sy = oy + S * 0.235f;
-        float sr = S * 0.105f;
-        using (SolidBrush b = new SolidBrush(Color.FromArgb(235, 255, 255, 255)))
+        float sr = S * 0.115f;
+        // свечение вокруг искры: без плитки она «висела» отдельной точкой
+        using (GraphicsPath sg2 = new GraphicsPath())
+        {
+            sg2.AddEllipse(sx - sr * 1.5f, sy - sr * 1.5f, sr * 3f, sr * 3f);
+            using (PathGradientBrush pg = new PathGradientBrush(sg2))
+            {
+                pg.CenterColor = Color.FromArgb(130, 220, 206, 255);
+                pg.SurroundColors = new Color[] { Color.FromArgb(0, 220, 206, 255) };
+                g.FillPath(pg, sg2);
+            }
+        }
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(240, 255, 255, 255)))
         using (GraphicsPath sp2 = new GraphicsPath())
         {
             sp2.AddPolygon(new PointF[] {
@@ -962,9 +965,6 @@ static class Art
             sp2.CloseFigure();
             g.FillPath(b, sp2);
         }
-
-        // ---- рамка плитки ----
-        Ui.GlassBorder(g, rf, rad, 96, 14);
     }
 
     static V3L P(float x, float y, float z)
@@ -1447,12 +1447,15 @@ static class Art
         else if (!string.IsNullOrEmpty(ver)) foreach (char c in ver) seed = seed * 31 + c;
         // Обложка версии — фото. Набор кадров шире двух: иначе лента версий
         // выглядит копиями. Порядок стабилен по seed. Вектор — запасной вариант.
-        string[] frames = { "p_cover", "p_cover2", "banner_mountains", "dusk_island",
-                            "dusk_sky", "night_startrails", "night_milkyway", "p_banner" };
+        // Обложка версии — настоящий кадр из Minecraft, вырезанный из
+        // референса. Раньше здесь был процедурный пейзаж (фиолетовые
+        // облака и силуэты), и карточки выглядели «нарисованными»:
+        // на референсе стоят реальные скриншоты игры.
+        // Набор из восьми кадров, выбор стабилен по seed.
+        string[] frames = { "p_refcover_1", "p_refcover_2", "p_refcover_3", "p_refcover_4",
+                            "p_refcover_5", "p_refcover_6", "p_refcover_7", "p_refcover_8" };
         string cover = frames[Math.Abs(seed) % frames.Length];
-        // затемнение мягче прежнего: крупного текста на обложке больше нет,
-        // а арт в референсе яркий, а не «выцветший».
-        bool photo = PhotoFill(g, r, cover, 0.32f + (Math.Abs(seed) % 4) * 0.05f, 130, 0);
+        bool photo = PhotoFill(g, r, cover, 0.18f + (Math.Abs(seed) % 3) * 0.04f, 120, 0);
         if (!photo) Landscape(g, r, hue, seed);
         g.SetClip(r);
 
@@ -2060,6 +2063,18 @@ class HeroPanel : RoundedPanel
     Bitmap skyCache;
     int skyW = -1, skyH = -1;
 
+    // Вращение фигуры игрока мышью. Скин на витрине — это 3D-модель,
+    // и его логично крутить: раньше он был статичным «памятником».
+    float figYaw = SitFigure.BaseYaw;
+    float figPitch = SitFigure.BasePitch;
+    bool figDrag = false;
+    Point figFrom;
+    // инерция: после отпускания фигура чуть доворачивается и мягко гаснет
+    float figVel = 0f;
+    // автоповорот возвращает фигуру к исходному ракурсу, чтобы витрина
+    // не «застревала» повёрнутой после случайного клика
+    int figIdle = 0;
+
     public HeroPanel()
     {
         Radius = 16;
@@ -2068,15 +2083,95 @@ class HeroPanel : RoundedPanel
         Glass = false;
         Deco = PaintDeco;
         System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-        t.Interval = 50;
+        t.Interval = 33;
         t.Tick += delegate
         {
             if (IsDisposed || !IsHandleCreated || !Animate || !Visible) return;
             if (Anim.Scrolling) return;
-            phase += 0.018f;
+            phase += 0.028f;
+
+            // инерция прокрутки фигуры: после отпускания она доезжает
+            // и мягко останавливается (затухание 0.90 за кадр)
+            if (!figDrag && Math.Abs(figVel) > 0.05f)
+            {
+                figYaw += figVel;
+                figVel *= 0.90f;
+                figIdle = 0;
+                if (figYaw >= 360f) figYaw -= 360f;
+                if (figYaw < 0f) figYaw += 360f;
+                Invalidate();
+                return;
+            }
+
+            // возврат к исходному ракурсу, если фигуру давно не трогали
+            if (!figDrag && figIdle >= 0)
+            {
+                figIdle++;
+                if (figIdle > 90)   // ~3 секунды тишины
+                {
+                    float d = SitFigure.BaseYaw - figYaw;
+                    while (d > 180f) d -= 360f;
+                    while (d < -180f) d += 360f;
+                    if (Math.Abs(d) > 0.4f)
+                    {
+                        figYaw += d * 0.06f;
+                        figPitch += (SitFigure.BasePitch - figPitch) * 0.06f;
+                        Invalidate();
+                        return;
+                    }
+                    figYaw = SitFigure.BaseYaw;
+                    figPitch = SitFigure.BasePitch;
+                }
+            }
+
             Invalidate();
         };
         t.Start();
+    }
+
+    // ---- вращение фигуры мышью ----
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        // ЛКМ по правой части витрины (там стоит игрок) — начать вращение.
+        // Слева живут заголовок и кнопки, их клики трогать нельзя.
+        if (e.Button == MouseButtons.Left && e.X > Width * 0.55f)
+        {
+            figDrag = true;
+            figFrom = e.Location;
+            figVel = 0f;
+            figIdle = -1;
+            Cursor = Cursors.SizeAll;
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!figDrag) return;
+        int dx = e.X - figFrom.X;
+        figYaw += dx * 0.55f;
+        figPitch += (e.Y - figFrom.Y) * 0.25f;
+        if (figPitch > 32f) figPitch = 32f;
+        if (figPitch < -18f) figPitch = -18f;
+        if (figYaw >= 360f) figYaw -= 360f;
+        if (figYaw < 0f) figYaw += 360f;
+        figVel = dx * 0.30f;
+        figFrom = e.Location;
+        // перерисовываем сразу — без ожидания тика таймера,
+        // иначе вращение «догоняет» курсор с задержкой
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (figDrag)
+        {
+            figDrag = false;
+            figIdle = 0;
+            Cursor = Cursors.Default;
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -2150,7 +2245,7 @@ class HeroPanel : RoundedPanel
         int figW = (int)(figH * 1.30f);
         SitFigure.Paint(g, new Rectangle(
             r.X + (int)(r.Width * 0.80f) - figW / 2, r.Y + (int)(r.Height * 0.10f),
-            figW, figH), phase);
+            figW, figH), phase, figYaw, figPitch);
     }
 }
 

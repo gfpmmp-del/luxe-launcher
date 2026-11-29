@@ -463,7 +463,18 @@ static class SitFigure
 
     // ---------- отрисовка ----------
 
+    // Камера по умолчанию: почти со спины, лёгкий доворот в 3/4.
+    public const float BaseYaw = 203f;
+    public const float BasePitch = 6f;
+
     public static void Paint(Graphics g, Rectangle r, float t)
+    {
+        Paint(g, r, t, BaseYaw, BasePitch);
+    }
+
+    // Тот же рендер, но с заданным углом камеры. Нужен витрине главного
+    // экрана: фигуру можно крутить мышью, а не только смотреть со спины.
+    public static void Paint(Graphics g, Rectangle r, float t, float yawDeg, float pitchDeg)
     {
         Bitmap tex = PlayerSkin.Tex;
         if (tex == null || r.Width <= 8 || r.Height <= 8) return;
@@ -476,12 +487,11 @@ static class SitFigure
 
         Pose(t);
 
-        // камера: почти строго со спины (как на витрине-референсе, где
-        // виден затылок и плащ), лишь с лёгким доворотом, чтобы силуэт
-        // не был плоским. Проекция ортографическая: голова остаётся
-        // ровным кубом, без перспективного перекоса.
-        float yaw = 203f * (float)Math.PI / 180f;
-        float pitch = 6f * (float)Math.PI / 180f;
+        // камера: угол приходит снаружи (мышь на витрине), по умолчанию —
+        // спина с лёгким доворотом в 3/4. Проекция ортографическая:
+        // голова остаётся ровным кубом, без перспективного перекоса.
+        float yaw = yawDeg * (float)Math.PI / 180f;
+        float pitch = pitchDeg * (float)Math.PI / 180f;
         float cyaw = (float)Math.Cos(yaw), syaw = (float)Math.Sin(yaw);
         float cp = (float)Math.Cos(pitch), sp = (float)Math.Sin(pitch);
 
