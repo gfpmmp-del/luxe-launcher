@@ -1421,9 +1421,23 @@ static class Art
     // seedOverride != 0: номер версии больше не рисуется на обложке (он виден
     // отдельной строкой под ней), но обложки обязаны различаться — поэтому
     // seed приходит снаружи.
-    public static void CardCover(Graphics g, Rectangle r, string ver, float hue, string tag, int seedOverride)
+    // Цвет бейджа загрузчика. Палитра намеренно спокойная: бейдж
+    // лежит поверх фотографии, поэтому яркий кричащий цвет дрался бы
+    // с пейзажем. Различимость обеспечивает оттенок, а не насыщенность.
+    public static Color TagColor(string tag)
     {
-        if (r.Width <= 4 || r.Height <= 4) return;
+        string t = (tag ?? "").ToLowerInvariant();
+        if (t.IndexOf("fabric") >= 0) return Color.FromArgb(198, 156, 116);   // тёплый песочный
+        if (t.IndexOf("forge") >= 0) return Color.FromArgb(120, 108, 168);    // индиго
+        if (t.IndexOf("neoforge") >= 0) return Color.FromArgb(146, 96, 140);  // сливовый
+        if (t.IndexOf("quilt") >= 0) return Color.FromArgb(128, 112, 178);    // лавандовый
+        if (t.IndexOf("optifine") >= 0) return Color.FromArgb(150, 128, 92);  // охра
+        if (t.IndexOf("vanilla") >= 0) return Color.FromArgb(96, 104, 132);   // нейтральный графит
+        return Color.FromArgb(104, 96, 130);
+    }
+
+    public static void CardCover(Graphics g, Rectangle r, string ver, float hue, string tag, int seedOverride)
+    {        if (r.Width <= 4 || r.Height <= 4) return;
         GraphicsState st = g.Save();
         // seed из текста версии, а не из hue: «26.3» и «26.2» дают
         // почти равные hue (295/294), из-за чего соседние обложки были
@@ -1459,15 +1473,22 @@ static class Art
 
         if (!string.IsNullOrEmpty(tag))
         {
+            // Бейдж загрузчика — своим цветом на каждый тип. Раньше все
+            // бейджи были одинаковыми тёмными, и карточки Vanilla/Fabric/
+            // Forge различались только подписью. Оттенки взяты приглушённые:
+            // бейдж должен читаться на любом фото, но не кричать.
+            Color bc = TagColor(tag);
             Font f = Ui.Font(7f, FontStyle.Bold);
             Size sz = TextRenderer.MeasureText(tag, f);
             Rectangle pill = new Rectangle(r.X + 8, r.Y + 8, sz.Width + 14, sz.Height + 4);
             using (GraphicsPath p = Ui.RoundRect(new RectangleF(pill.X, pill.Y, pill.Width, pill.Height), pill.Height / 2f))
             {
-                using (SolidBrush sb = new SolidBrush(Color.FromArgb(165, 6, 8, 16)))
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb(196, bc)))
                     g.FillPath(sb, p);
+                using (Pen pen = new Pen(Color.FromArgb(60, 255, 255, 255), 1f))
+                    g.DrawPath(pen, p);
             }
-            TextRenderer.DrawText(g, tag, f, pill, Color.FromArgb(232, 238, 255),
+            TextRenderer.DrawText(g, tag, f, pill, Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
@@ -1478,9 +1499,19 @@ static class Art
     // сверху он растворяется в цвете панели — как в референсе.
     static readonly Dictionary<string, Bitmap> sideCache = new Dictionary<string, Bitmap>();
 
-    public static void SideArt(Graphics g, Rectangle r)
+    // Уже готовый фон сайдбара нужного размера (или null, если ещё не
+    // нарисован). Нужен контролам поверх панели: пункты меню должны
+    // ложиться на настоящий градиент, а не на глухую заливку.
+    public static Bitmap SideArtCached(int w, int h)
     {
-        if (r.Width <= 8 || r.Height <= 8) return;
+        if (w <= 8 || h <= 8) return null;
+        Bitmap bmp;
+        if (sideCache.TryGetValue(w + "x" + h, out bmp)) return bmp;
+        return null;
+    }
+
+    public static void SideArt(Graphics g, Rectangle r)
+    {        if (r.Width <= 8 || r.Height <= 8) return;
         // Панель сайдбара перерисовывается при каждом ресайзе и при
         // перерисовке пунктов меню. Кэшируем готовый фон по размеру.
         string key = r.Width + "x" + r.Height;
@@ -1552,8 +1583,28 @@ static class Art
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.SetClip(r);
 
-        using (SolidBrush b = new SolidBrush(Ui.Side))
-            g.FillRectangle(b, r);
+        // База панели — мягкий вертикальный градиент, а не плоская
+        // заливка. На однородном фоне стеклянные подложки пунктов меню
+        // не читались вовсе: они выглядели серыми прямоугольниками,
+        // потому что «под» ними не было ничего, что просвечивало бы.
+        // Сверху панель чуть светлее и с фиолетовым подтоном, книзу
+        // уходит в глубокий чёрный — этого достаточно, чтобы стекло
+        // заработало.
+        using (LinearGradientBrush baseGrad = new LinearGradientBrush(
+            new Rectangle(r.X, r.Y, Math.Max(2, r.Width), Math.Max(2, r.Height)),
+            Color.FromArgb(17, 11, 38), Color.FromArgb(6, 3, 16), 90f))
+        {
+            baseGrad.WrapMode = WrapMode.TileFlipX;
+            ColorBlend bb = new ColorBlend(4);
+            bb.Colors = new Color[] {
+                Color.FromArgb(18, 12, 40),
+                Color.FromArgb(12, 7, 28),
+                Color.FromArgb(8, 4, 19),
+                Color.FromArgb(5, 2, 13) };
+            bb.Positions = new float[] { 0f, 0.42f, 0.78f, 1f };
+            baseGrad.InterpolationColors = bb;
+            g.FillRectangle(baseGrad, r);
+        }
 
         // Полоса арта: от низа меню до низа панели. Сверху она
         // растворяется в цвете сайдбара, снизу остаётся видимой —
@@ -2047,17 +2098,21 @@ class HeroPanel : RoundedPanel
                 using (Graphics sg = Graphics.FromImage(skyCache))
                 {
                     sg.SmoothingMode = SmoothingMode.AntiAlias;
-                    // Витрина: реальное фото гор (CC BY 2.0, Jeff P),
-                    // подготовленное с брендовым затемнением снизу. Если
-                    // ресурса нет — падаем на векторный пейзаж, чтобы
-                    // билд без ассетов не остался с пустым баннером.
-                    if (!Art.PhotoFill(sg, new Rectangle(0, 0, r.Width, r.Height), "p_banner", 0.30f, 150, 0))
+                    // Витрина: яркий пиксельный мир Minecraft (кадр с
+                    // референса, затайлен зеркалом под широкий баннер).
+                    // Если ресурса нет — падаем на фото гор, затем на
+                    // векторный пейзаж, чтобы билд без ассетов не остался
+                    // с пустым баннером.
+                    if (!Art.PhotoFill(sg, new Rectangle(0, 0, r.Width, r.Height), "p_hero_world", 0.30f, 64, 0)
+                        && !Art.PhotoFill(sg, new Rectangle(0, 0, r.Width, r.Height), "p_banner", 0.30f, 64, 0))
                         Art.Landscape(sg, new Rectangle(0, 0, r.Width, r.Height), 268f, 5, true);
 
                     // Затемнение слева: на нём живут заголовок и кнопки.
-                    // Градиент тянем на всю ширину баннера и гасим альфу
-                    // ровно к 0.80 — иначе на границе кисти GDI+
-                    // подхватывает соседний тайл и оставляет вертикальный шов.
+                    // Скрим узкий (гаснет к 62% ширины): раньше он тянулся
+                    // до 80% и вместе с нижней тенью съедал лес и замок —
+                    // пейзаж читался как ровная фиолетовая дымка.
+                    // Альфу гасим до нуля заранее, иначе на границе кисти
+                    // GDI+ подхватывает соседний тайл и оставляет шов.
                     using (LinearGradientBrush b = new LinearGradientBrush(
                         new Rectangle(0, 0, Math.Max(2, r.Width), Math.Max(2, r.Height)),
                         Color.FromArgb(232, 9, 11, 22), Color.FromArgb(0, 9, 11, 22), 0f))
@@ -2067,12 +2122,12 @@ class HeroPanel : RoundedPanel
                         // поэтому прозрачность держим на нуле до самого конца
                         ColorBlend cb = new ColorBlend(5);
                         cb.Colors = new Color[] {
-                            Color.FromArgb(242, 9, 11, 22),
-                            Color.FromArgb(206, 9, 11, 22),
-                            Color.FromArgb(96, 9, 11, 22),
+                            Color.FromArgb(238, 9, 11, 22),
+                            Color.FromArgb(198, 9, 11, 22),
+                            Color.FromArgb(74, 9, 11, 22),
                             Color.FromArgb(0, 9, 11, 22),
                             Color.FromArgb(0, 9, 11, 22) };
-                        cb.Positions = new float[] { 0f, 0.40f, 0.66f, 0.80f, 1f };
+                        cb.Positions = new float[] { 0f, 0.27f, 0.48f, 0.62f, 1f };
                         b.InterpolationColors = cb;
                         sg.FillRectangle(b, 0, 0, r.Width, r.Height);
                     }
@@ -2088,10 +2143,14 @@ class HeroPanel : RoundedPanel
         // объёмную модель по игровой UV-развёртке: видно скин, позу и
         // медленное дыхание. Каждый кадр рисуется только фигура —
         // пейзаж лежит в кэше выше.
-        int figH = (int)(r.Height * 0.90f);
-        int figW = (int)(figH * 1.05f);
+        // Масштаб фигуры подобран по витрине-референсу: голова занимает
+        // ~22% высоты баннера, подол плаща почти достаёт до нижнего края.
+        // Крупнее — фигура «распирает» кадр и голова выглядит гигантской.
+        int figH = (int)(r.Height * 0.94f);
+        int figW = (int)(figH * 1.30f);
         SitFigure.Paint(g, new Rectangle(
-            r.X + (int)(r.Width * 0.655f), r.Y + (int)(r.Height * 0.09f), figW, figH), phase);
+            r.X + (int)(r.Width * 0.80f) - figW / 2, r.Y + (int)(r.Height * 0.10f),
+            figW, figH), phase);
     }
 }
 

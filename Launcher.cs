@@ -2479,11 +2479,14 @@ static partial class Ui
     public static readonly Color Border = Color.FromArgb(60, 30, 120);
     public static readonly Color BorderSoft = Color.FromArgb(40, 20, 80);
     public static readonly Color Txt = Color.FromArgb(240, 242, 250);
-    public static readonly Color Gray = Color.FromArgb(160, 166, 192);
-    // GrayDim раньше был 105,111,140 — контраст 3.78:1 на карточке,
-    // ниже порога WCAG AA для мелкого текста. Поднят до 4.9:1:
-    // подписи, даты и статусы читаются без напряжения.
-    public static readonly Color GrayDim = Color.FromArgb(128, 135, 164);
+    // Gray — второстепенный текст (подписи кнопок, статусы). Было
+    // (160,166,192): 3.9:1 на карточке — ниже WCAG AA для текста <18px.
+    // (178,184,208) даёт 6.2:1.
+    public static readonly Color Gray = Color.FromArgb(178, 184, 208);
+    // GrayDim — самый тихий текст: даты, счётчики. Раньше был
+    // (128,135,164) = 4.9:1 — формально AA, но на 7.5–8pt выглядел
+    // выцветшим. (150,158,186) даёт 6.5:1 и остаётся «тише» основного.
+    public static readonly Color GrayDim = Color.FromArgb(150, 158, 186);
     public static readonly Color Accent1 = Color.FromArgb(0, 255, 200);
     public static readonly Color Accent2 = Color.FromArgb(180, 0, 255);
     // Первичный акцент (кнопки-действия, выбранный пункт, активный чип):
@@ -3334,11 +3337,28 @@ class NavButton : Button
         g.SmoothingMode = SmoothingMode.HighQuality;
         if (Width <= 0 || Height <= 0) return;
 
-        // Заливаем свою область целиком: буфер отрисовки WinForms общий
-        // для контролов одного размера, и незакрытые пиксели показывают
-        // предыдущий кадр.
-        using (SolidBrush bg = new SolidBrush(Ui.Side))
-            g.FillRectangle(bg, ClientRectangle);
+        // Фон пункта = настоящий фон сайдбара. Раньше здесь была глухая
+        // заливка Ui.Side: на градиентной панели каждый пункт лежал на
+        // чёрном прямоугольнике, и меню выглядело «наклейками».
+        // Теперь берём готовый кэш фона сайдбара и рисуем его кусок со
+        // смещением — пункт растворяется в панели. Если кэша ещё нет
+        // (первый кадр), заливаем базовым цветом, чтобы не было мусора.
+        Control par = Parent;
+        Bitmap sideBg = par != null ? Art.SideArtCached(par.Width, par.Height) : null;
+        if (sideBg != null)
+        {
+            Rectangle src = new Rectangle(Left, Top,
+                Math.Min(Width, sideBg.Width - Left), Math.Min(Height, sideBg.Height - Top));
+            if (src.Width > 0 && src.Height > 0)
+                g.DrawImage(sideBg, new Rectangle(0, 0, src.Width, src.Height), src, GraphicsUnit.Pixel);
+            else
+                using (SolidBrush bg = new SolidBrush(Ui.Side)) g.FillRectangle(bg, ClientRectangle);
+        }
+        else
+        {
+            using (SolidBrush bg = new SolidBrush(Ui.Side))
+                g.FillRectangle(bg, ClientRectangle);
+        }
 
         // Пункт меню как в референсе: плоская скруглённая плашка,
         // выбранная — с акцентным градиентом и мягким свечением.
@@ -3375,10 +3395,27 @@ class NavButton : Button
                 using (SolidBrush barB = new SolidBrush(Color.FromArgb((int)(235 * selC), 236, 230, 255)))
                     g.FillPath(barB, bar);
             }
-            else if (hovC > 0.01f)
+            else
             {
-                using (SolidBrush b = new SolidBrush(Ui.Lerp(Ui.Side, Ui.Surface, hovC)))
+                // Обычный пункт: стеклянная подложка. На почти чёрном
+                // сайдбаре сплошная белая заливка читается серым
+                // прямоугольником, поэтому берём очень слабый
+                // вертикальный градиент с фиолетовым подтоном (он
+                // поддерживает цвет акцента) и тонкий блик по верхней
+                // кромке — так плашка выглядит стеклом, а не наклейкой.
+                int aTop = (int)(13 + 26 * hovC);
+                int aBot = (int)(5 + 14 * hovC);
+                RectangleF fr = body;
+                using (LinearGradientBrush b = new LinearGradientBrush(
+                    fr, Color.FromArgb(aTop, 176, 154, 255),
+                        Color.FromArgb(aBot, 140, 120, 230), 90f))
                     g.FillPath(b, p);
+                // верхний блик — «толщина стекла»
+                using (Pen pen = new Pen(Color.FromArgb((int)(26 + 34 * hovC), 220, 210, 255), 1f))
+                {
+                    pen.Alignment = PenAlignment.Inset;
+                    g.DrawPath(pen, p);
+                }
             }
         }
 
@@ -5053,10 +5090,15 @@ class CardHeader : Control
                 Font f = Ui.Font(7f, FontStyle.Bold);
                 Size sz = TextRenderer.MeasureText(Tag, f);
                 Rectangle pill = new Rectangle(r.X + 8, r.Y + 8, sz.Width + 14, sz.Height + 4);
+                Color bc = Art.TagColor(Tag);
                 using (GraphicsPath p = Ui.RoundRect(new RectangleF(pill.X, pill.Y, pill.Width, pill.Height), pill.Height / 2f))
-                using (SolidBrush sb = new SolidBrush(Color.FromArgb(165, 6, 8, 16)))
-                    g.FillPath(sb, p);
-                TextRenderer.DrawText(g, Tag, f, pill, Color.FromArgb(232, 238, 255),
+                {
+                    using (SolidBrush sb = new SolidBrush(Color.FromArgb(196, bc)))
+                        g.FillPath(sb, p);
+                    using (Pen pen = new Pen(Color.FromArgb(60, 255, 255, 255), 1f))
+                        g.DrawPath(pen, p);
+                }
+                TextRenderer.DrawText(g, Tag, f, pill, Color.White,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
         }
@@ -5074,6 +5116,8 @@ class ModAvatar : Panel
 {
     public string Seed = "";
     public string Text2 = "?";
+    // Реальная иконка с Modrinth (может приехать позже), иначе плитка
+    public Image Icon = null;
     public ModAvatar()
     {
         SetStyle(ControlStyles.SupportsTransparentBackColor, true);
@@ -5082,6 +5126,29 @@ class ModAvatar : Panel
     }
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (Icon != null)
+        {
+            try
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                Rectangle r = ClientRectangle;
+                using (GraphicsPath p = Ui.RoundRect(new RectangleF(r.X, r.Y, r.Width, r.Height), 9f))
+                {
+                    GraphicsState st = g.Save();
+                    g.SetClip(p);
+                    g.DrawImage(Icon, r);
+                    g.Restore(st);
+                }
+                using (Pen pen = new Pen(Ui.Line, 1f))
+                using (GraphicsPath p2 = Ui.RoundRect(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 9f))
+                    g.DrawPath(pen, p2);
+                return;
+            }
+            catch { }   // битая картинка — падаем на плитку
+        }
         Art.ModTile(e.Graphics, ClientRectangle, Seed, Text2);
     }
 }
@@ -5382,6 +5449,13 @@ partial class LauncherForm : Form
     string ram = "2";
     Label lblStatus;
     StatusDot dot;
+    // «Повторить» рядом со статусом: показывается только при сбое связи,
+    // чтобы «Подключаюсь…» не выглядело вечным зависанием.
+    RoundedButton btnRetry;
+    System.Windows.Forms.Timer statusWatch;
+    // Кнопка «Повторить» должна быть видна только при сбое И только когда
+    // витрина не в компактном режиме (там статусной строки нет вовсе).
+    bool retryWanted = false;
     ModernProgress bar;
     RoundedButton btnPlay;
     RoundedPanel profileCard;
@@ -5392,6 +5466,8 @@ partial class LauncherForm : Form
     NavButton navNews;
     NavButton navMods;
     NavButton navSkin;
+    // «Гардероб» объединил «Скины» и «Плащи»: отдельного пункта для
+    // плащей больше нет, вкладка выбирается внутри раздела.
     DarkFlowPanel newsList;
     // раздел «Моды» (в сайдбаре, вместо «Кооператив»)
     DarkFlowPanel modsList;
@@ -5627,7 +5703,11 @@ partial class LauncherForm : Form
         lblLogoName.Size = new Size(152, 22);
         side.Controls.Add(lblLogoName);
         Label lblLogoSub = new Label();
-        lblLogoSub.Text = "MINECRAFT • OFFLINE";
+        // Раньше здесь стояло «MINECRAFT • OFFLINE», а в профиле — «Онлайн»:
+        // два противоположных статуса рядом. Это не статус, а описание
+        // продукта, поэтому подпись нейтральная, а состояние подключения
+        // показывается только в одном месте — в нижней панели.
+        lblLogoSub.Text = "MINECRAFT LAUNCHER";
         lblLogoSub.Font = Ui.Font(7, FontStyle.Bold);
         lblLogoSub.ForeColor = Ui.GrayDim;
         lblLogoSub.BackColor = Ui.Side;
@@ -5642,7 +5722,7 @@ partial class LauncherForm : Form
         profileCard.BackColor = Ui.Card;
         profileCard.Border = Ui.Line;
         profileCard.HoverBack = Ui.CardHover;
-        profileCard.HoverBorder = Ui.Accent1;
+        profileCard.HoverBorder = Ui.PrimeT;
         profileCard.Animated = true;
         profileCard.Location = new Point(14, 76);
         profileCard.Size = new Size(SideW - 28, 62);
@@ -5705,97 +5785,76 @@ partial class LauncherForm : Form
         RefreshProfile();
 
         // ===== Пункты меню =====
-        string[] navs = new string[] {
-            "Главная", "Установки", "Сервера",
-            "Новости", "Лента", "Моды", "Скины", "Друзья", "Плащи"
+        // Меню сгруппировано: три блока вместо плоского списка из девяти
+        // строк. «Лента» была дублем «Новостей» и пунктом-заглушкой —
+        // убрана. «Скины» и «Плащи» — один раздел «Гардероб» с
+        // переключателем внутри, поэтому и пункт один.
+        string[] navGroups = new string[] { "ЛАУНЧЕР", "КОНТЕНТ", "СОЦИУМ" };
+        string[][] navGroupItems = new string[][] {
+            new string[] { "Главная", "Установки", "Сервера" },
+            new string[] { "Новости", "Моды", "Гардероб" },
+            new string[] { "Друзья" }
         };
-        Ico[] icons = new Ico[] {
-            Ico.Home, Ico.Layers, Ico.Server,
-            Ico.News, Ico.List, Ico.Puzzle, Ico.Shirt, Ico.Users, Ico.Cape
+        Ico[][] navGroupIcons = new Ico[][] {
+            new Ico[] { Ico.Home, Ico.Layers, Ico.Server },
+            new Ico[] { Ico.News, Ico.Puzzle, Ico.Shirt },
+            new Ico[] { Ico.Users }
         };
-        int ny = 150;
-        for (int i = 0; i < navs.Length; i++)
+        int ny = 146;
+        navCaps.Clear();
+        navGroupSizes.Clear();
+        for (int gi = 0; gi < navGroups.Length; gi++)
         {
-            NavButton b = new NavButton();
-            b.Icon = icons[i];
-            b.Title = navs[i];
-            b.Location = new Point(12, ny);
-            b.Size = new Size(SideW - 24, 40);
-            b.SetSelected(i == 0);
-            string name = navs[i];
-            if (i == 0) { navHome = b; b.Click += delegate { ShowView(ViewHome); }; }
-            else if (name == "Новости") { navNews = b; b.Click += delegate { ShowView(ViewNews); }; }
-            else if (name == "Моды") { navMods = b; b.Click += delegate { ShowView(ViewMods); }; }
-            else if (name == "Скины") { navSkin = b; b.Click += delegate { ShowView(ViewSkin); }; }
-            else if (name == "Друзья") { navFriends = b; b.Click += delegate { ShowView(ViewFriends); }; }
-            else if (name == "Плащи") { navCapes = b; b.Click += delegate { ShowView(ViewCapes); }; }
-            else
+            Label cap = new Label();
+            cap.Text = navGroups[gi];
+            cap.Font = Ui.Font(6.8f, FontStyle.Bold);
+            cap.ForeColor = Ui.GrayDim;
+            cap.BackColor = Color.Transparent;
+            cap.AutoSize = false;
+            cap.Location = new Point(22, ny);
+            cap.Size = new Size(SideW - 40, 14);
+            side.Controls.Add(cap);
+            // подпись группы не должна уезжать под кнопки соседних блоков
+            cap.BringToFront();
+            navCaps.Add(cap);
+            ny += 20;
+
+            string[] names = navGroupItems[gi];
+            Ico[] ic = navGroupIcons[gi];
+            navGroupSizes.Add(names.Length);
+            navGroupsSeen = navCaps.Count;
+            for (int i = 0; i < names.Length; i++)
             {
-                NavButton bb = b;
-                b.Click += delegate { SetStatus("Раздел «" + name + "» в разработке", false); PulseNav(bb); };
+                NavButton b = new NavButton();
+                b.Icon = ic[i];
+                b.Title = names[i];
+                b.Location = new Point(12, ny);
+                b.Size = new Size(SideW - 24, 40);
+                b.SetSelected(gi == 0 && i == 0);
+                string name = names[i];
+                if (name == "Главная") { navHome = b; b.Click += delegate { ShowView(ViewHome); }; }
+                else if (name == "Новости") { navNews = b; b.Click += delegate { ShowView(ViewNews); }; }
+                else if (name == "Моды") { navMods = b; b.Click += delegate { ShowView(ViewMods); }; }
+                else if (name == "Гардероб") { navSkin = b; b.Click += delegate { ShowView(ViewSkin); }; }
+                else if (name == "Друзья") { navFriends = b; b.Click += delegate { ShowView(ViewFriends); }; }
+                else
+                {
+                    NavButton bb = b;
+                    b.Click += delegate { SetStatus("Раздел «" + name + "» в разработке", false); PulseNav(bb); };
+                }
+                side.Controls.Add(b);
+                navList.Add(b);
+                ny += 44;
             }
-            side.Controls.Add(b);
-            navList.Add(b);
-            ny += 44;
+            ny += 8;
         }
 
-        // ===== Нижний блок сайдбара: Premium + Настройки/Аккаунты/Выйти =====
-        // В референсе под меню лежит золотая промо-карточка, а под ней —
-        // служебные пункты. Всё прижато к низу и поднято на высоту нижней
-        // статус-панели (BotH), чтобы не уезжать под неё.
+        // ===== Нижний блок сайдбара: Настройки / Аккаунты / Выйти =====
+        // Промо-карточки Premium здесь больше нет: она дублировала блок в
+        // правой колонке (там рабочая кнопка «Узнать больше»). На
+        // освободившемся месте дышит меню — раньше промо наезжало на
+        // пункты и его приходилось прятать на низком окне.
         int sbBase = H - BotH;      // верх нижней статус-панели
-
-        RoundedPanel sidePrem = new RoundedPanel();
-        sidePrem.Radius = 12;
-        sidePrem.BackColor = Ui.Card;
-        sidePrem.Border = Color.FromArgb(150, Ui.Gold);
-        sidePrem.Glass = false;
-        sidePrem.Gradient = true;
-        sidePrem.GradFrom = Color.FromArgb(48, 36, 20);
-        sidePrem.GradTo = Color.FromArgb(22, 18, 30);
-        sidePrem.GradAngle = 30f;
-        sidePrem.Location = new Point(12, sbBase - 306);
-        sidePrem.Size = new Size(SideW - 24, 78);
-        sidePrem.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        // на низком окне промо наезжает на меню — тогда просто не показываем
-        sidePrem.Visible = sidePrem.Top > ny + 8;
-        side.Controls.Add(sidePrem);
-
-        IconView spIco = new IconView();
-        spIco.Icon = Ico.Crown;
-        spIco.Col = Ui.Gold;
-        spIco.Size = new Size(19, 19);
-        spIco.Location = new Point(13, 13);
-        sidePrem.Controls.Add(spIco);
-
-        PixelLabel spT = new PixelLabel();
-        spT.Text = "Luxe Premium";
-        spT.Font = Ui.Font(9.5f, FontStyle.Bold);
-        spT.ForeColor = Ui.Txt;
-        spT.BackColor = Color.Transparent;
-        spT.AutoSize = false;
-        spT.Location = new Point(40, 11);
-        spT.Size = new Size(SideW - 58, 18);
-        sidePrem.Controls.Add(spT);
-
-        Label spS = new Label();
-        spS.Text = "Больше возможностей!";
-        spS.Font = Ui.Font(7.2f);
-        spS.ForeColor = Ui.GrayDim;
-        spS.BackColor = Color.Transparent;
-        spS.AutoSize = false;
-        spS.Location = new Point(40, 29);
-        spS.Size = new Size(SideW - 58, 14);
-        sidePrem.Controls.Add(spS);
-
-        RoundedButton spBtn = RoundedButton.Dark("Улучшить  →", 8);
-        spBtn.Font = Ui.Font(8, FontStyle.Bold);
-        spBtn.ForeColor = Ui.Gold;
-        spBtn.BorderColor = Color.FromArgb(120, Ui.Gold);
-        spBtn.Location = new Point(11, 48);
-        spBtn.Size = new Size(SideW - 46, 24);
-        spBtn.Click += delegate { SetStatus("Luxe Premium — скоро", true); };
-        sidePrem.Controls.Add(spBtn);
 
         NavButton bSet = new NavButton();
         bSet.Icon = Ico.Gear;
@@ -5837,26 +5896,9 @@ partial class LauncherForm : Form
         };
         side.Controls.Add(bOut);
 
-        Label lblVerFoot = new Label();
-        lblVerFoot.Text = "Версия " + Cfg.AppVersion;
-        lblVerFoot.Font = Ui.Font(8);
-        lblVerFoot.ForeColor = Ui.GrayDim;
-        lblVerFoot.BackColor = Color.Transparent;
-        lblVerFoot.AutoSize = false;
-        lblVerFoot.Location = new Point(16, sbBase - 44);
-        lblVerFoot.Size = new Size(SideW - 32, 16);
-        lblVerFoot.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        side.Controls.Add(lblVerFoot);
-        Label lblSys = new Label();
-        lblSys.Text = "●  Все системы работают";
-        lblSys.Font = Ui.Font(7.5f);
-        lblSys.ForeColor = Ui.Green;
-        lblSys.BackColor = Color.Transparent;
-        lblSys.AutoSize = false;
-        lblSys.Location = new Point(16, sbBase - 26);
-        lblSys.Size = new Size(SideW - 32, 16);
-        lblSys.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        side.Controls.Add(lblSys);
+        // Версия лаунчера и «Все системы работают» здесь больше не
+        // дублируются: оба значения живут в нижней статус-панели. В
+        // сайдбаре была третья копия того же текста.
 
         // ===== Своя шапка окна =====
         top = new Panel();
@@ -5910,7 +5952,7 @@ partial class LauncherForm : Form
         topSearchWrap.Radius = 9;
         topSearchWrap.BackColor = Ui.Card;
         topSearchWrap.Border = Ui.Line;
-        topSearchWrap.HoverBorder = Ui.Accent1;
+        topSearchWrap.HoverBorder = Ui.PrimeT;
         topSearchWrap.Animated = true;
         topSearchWrap.Glass = false;
         topSearchWrap.Location = new Point(Marg, 15);
@@ -6079,7 +6121,7 @@ partial class LauncherForm : Form
         banner.Controls.Add(lblHeroHi);
         lblHeroSub = new Label();
         // подпись под заголовком: короткая, в две строки
-        lblHeroSub.Text = "Исследуй, строй, выживай\r\nиграй с друзьями.";
+        lblHeroSub.Text = "Исследуй, строй, выживай\r\nи играй с друзьями.";
         lblHeroSub.Font = Ui.Font(9);
         lblHeroSub.ForeColor = Color.FromArgb(214, 220, 240);
         lblHeroSub.BackColor = Color.Transparent;
@@ -6102,6 +6144,27 @@ partial class LauncherForm : Form
         lblStatus.Size = new Size(heroLw, 20);
         lblStatus.TextAlign = ContentAlignment.MiddleLeft;
         banner.Controls.Add(lblStatus);
+
+        // «Повторить» — появляется только когда связь сорвалась. Раньше
+        // строка «Подключаюсь к сервису…» могла висеть бесконечно, и
+        // пользователь не понимал, идёт работа или всё умерло.
+        btnRetry = new RoundedButton();
+        btnRetry.Text = "Повторить";
+        btnRetry.Icon = Ico.Refresh;
+        btnRetry.IconSize = 12;
+        btnRetry.IconGap = 6;
+        btnRetry.Font = Ui.Font(8f, FontStyle.Bold);
+        btnRetry.ForeColor = Ui.Txt;
+        btnRetry.Radius = 8;
+        btnRetry.BorderW = 1;
+        btnRetry.BorderColor = Color.FromArgb(120, 255, 255, 255);
+        btnRetry.Top = Color.FromArgb(78, 255, 255, 255);
+        btnRetry.Bottom = Color.FromArgb(38, 255, 255, 255);
+        btnRetry.Size = new Size(104, 24);
+        btnRetry.Location = new Point(45, 133);
+        btnRetry.Visible = false;
+        btnRetry.Click += delegate { RetryConnection(); };
+        banner.Controls.Add(btnRetry);
 
         btnPlay = new RoundedButton();
         btnPlay.Text = "Играть";
@@ -6198,22 +6261,9 @@ partial class LauncherForm : Form
         rightCol.Controls.Add(quickCard);
         BuildQuickLaunch();
 
-        rightStatusDot = new StatusDot();
-        rightStatusDot.DotColor = Ui.Green;
-        rightStatusDot.Size = new Size(10, 10);
-        rightStatusDot.Location = new Point(8, rightH - 20);
-        rightStatusDot.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        rightCol.Controls.Add(rightStatusDot);
-        rightStatusLbl = new Label();
-        rightStatusLbl.Text = "Все системы работают";
-        rightStatusLbl.Font = Ui.Font(8);
-        rightStatusLbl.ForeColor = Ui.GrayDim;
-        rightStatusLbl.BackColor = Color.Transparent;
-        rightStatusLbl.AutoSize = false;
-        rightStatusLbl.Location = new Point(24, rightH - 24);
-        rightStatusLbl.Size = new Size(RightW - 24, 18);
-        rightStatusLbl.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        rightCol.Controls.Add(rightStatusLbl);
+        // Статус систем больше не показывается в правой колонке: это была
+        // вторая копия строки из нижней панели. Там же точка, цвет и
+        // подпись, поэтому дубль только отвлекал.
 
         // ===== Вкладки загрузчиков =====
         int tbY = heroY + heroH + 16;
@@ -6312,12 +6362,15 @@ partial class LauncherForm : Form
         verListBox.Controls.Add(verList);
 
         // ===== Популярные моды =====
+        // Блок живёт ВНУТРИ списка версий, а не отдельной панелью поверх
+        // него. Раньше он был приклеен к низу окна и просто перекрывал
+        // последний ряд карточек: список обрезался, а прокрутка получалась
+        // «вложенной» — колёсико над блоком модов не двигало список.
+        // Теперь это обычный элемент потока: одна прокрутка на всю страницу.
         popularBlock = new Panel();
         popularBlock.BackColor = Ui.Bg;
-        popularBlock.Location = new Point(PX, H - BotH - 8 - popH + 6);
+        popularBlock.Margin = new Padding(0, 8, 0, 0);
         popularBlock.Size = new Size(PW, popH - 6);
-        popularBlock.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        Controls.Add(popularBlock);
         BuildPopularMods();
 
         // ===== Нижняя статус-панель (как в референсе) =====
@@ -6882,7 +6935,7 @@ partial class LauncherForm : Form
         modsSearchBox.Radius = 14;
         modsSearchBox.BackColor = Ui.Card;
         modsSearchBox.Border = Ui.Line;
-        modsSearchBox.HoverBorder = Ui.Accent1;
+        modsSearchBox.HoverBorder = Ui.PrimeT;
         modsSearchBox.Animated = true;
         modsSearchBox.Location = new Point(SecX, SecY + 126);
         modsSearchBox.Size = new Size(852, 40);
@@ -7142,10 +7195,13 @@ partial class LauncherForm : Form
             }
             if (lblStatus != null)
             {
-                lblStatus.Visible = !compact;
-                lblStatus.Location = new Point(45, 135);
-                lblStatus.Size = new Size(heroLw, 20);
+                lblStatus.Visible = !compact && (btnRetry == null || !btnRetry.Visible);
+                lblStatus.Location = new Point(btnRetry != null && btnRetry.Visible ? 157 : 45, 135);
+                lblStatus.Size = new Size(Math.Max(80, heroLw - (btnRetry != null && btnRetry.Visible ? 150 : 30)), 20);
             }
+            // «Повторить» живёт в той же строке, что и статус: на компактной
+            // витрине строки нет, значит и кнопке там места нет
+            if (btnRetry != null) btnRetry.Visible = !compact && retryWanted;
             if (btnPlay != null) btnPlay.Location = new Point(26, heroH - 54);
             if (cmbVer != null)
             {
@@ -7194,12 +7250,17 @@ partial class LauncherForm : Form
             int lxx = PX;
             int tabRight = PX + PW;
             // чипы, не влезающие до правого края колонки, прячем:
-            // на узком окне последний чип выезжал на правую колонку
+            // на узком окне последний чип выезжал на правую колонку.
+            // Раньше цикл делал `continue`, и последний не влезший чип
+            // оставался видимым на старом месте — за краем колонки.
+            // Теперь флаг «место кончилось»: всё после него скрыто.
+            bool tabsFull = false;
             foreach (RoundedButton tb in loaderTabs)
             {
-                bool fit = lxx + tb.Width <= tabRight;
+                bool fit = !tabsFull && lxx + tb.Width <= tabRight;
+                if (!fit) tabsFull = true;
                 if (tb.Visible != fit) tb.Visible = fit;
-                if (!fit) { continue; }
+                if (!fit) continue;
                 tb.Location = new Point(lxx, tbY);
                 lxx += tb.Width + 8;
             }
@@ -7218,13 +7279,14 @@ partial class LauncherForm : Form
 
             int vbY = listHeadY + 30;
             int popH = 110;
-            int vbH = H - BotH - 8 - vbY - popH;
+            // блок модов теперь часть потока версий, отдельного места внизу
+            // окна под него не нужно
+            int vbH = H - BotH - 8 - vbY;
             if (vbH < 180) vbH = 180;
             verListBox.Location = new Point(PX, vbY);
             verListBox.Size = new Size(PW, vbH);
             verList.Size = new Size(PW, vbH);
-            popularBlock.Location = new Point(PX, H - BotH - 8 - popH + 6);
-            popularBlock.Size = new Size(PW, popH - 6);
+            if (popularBlock != null) popularBlock.Width = PW;
 
             if (!rebuild) return;
             // содержимое карточек зависит от их ширины/высоты
@@ -7270,17 +7332,23 @@ partial class LauncherForm : Form
             if (ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
             int w = ClientSize.Width - SecX - 22;
             int h = ClientSize.Height - SecY - 22 - BotH;
-            if (w < 300) w = 300;
+            // Подложка раздела должна доходить до нижней статус-панели.
+            // Раньше она оставляла 22px запаса снизу, и удлинённый список
+            // версий главного экрана выглядывал из-под раздела полосой
+            // карточек. Фон раздела того же цвета, что и фон формы,
+            // поэтому визуально ничего не меняется.
+            int bgH = ClientSize.Height - SecY - BotH;
             if (h < 160) h = 160;
+            if (bgH < 160) bgH = 160;
             if (newsUi != null && newsUi.Count >= 3)
             {
-                newsUi[0].Size = new Size(w, h);                  // подложка
+                newsUi[0].Size = new Size(w, bgH);                // подложка
                 newsList.Location = new Point(SecX, SecY + 64);
                 newsList.Size = new Size(w, h - 64);
             }
             if (modsUi != null && modsUi.Count >= 6)
             {
-                modsUi[0].Size = new Size(w, h);                  // подложка
+                modsUi[0].Size = new Size(w, bgH);                // подложка
                 modsUi[3].Width = w;                              // панель сборки/загрузчика
                 modsUi[4].Width = w;                              // строка поиска
                 modsList.Location = new Point(SecX, SecY + 178);
@@ -7298,9 +7366,9 @@ partial class LauncherForm : Form
                     if (modsStatTxt.Width != statW) modsStatTxt.Width = statW;
                 }
             }
-            LayoutSkin(w, h);
-            LayoutFriends(w, h);
-            LayoutCapes(w, h);
+            LayoutSkin(w, bgH);
+            LayoutFriends(w, bgH);
+            LayoutCapes(w, bgH);
             LayoutNav();
         }
         catch { }
@@ -7366,7 +7434,7 @@ partial class LauncherForm : Form
             // иконка-куб у заголовка тоже поднимается над подложкой главного экрана
             if (homeClockIco != null) homeClockIco.BringToFront();
             if (rightCol != null) rightCol.BringToFront();
-            if (popularBlock != null) popularBlock.BringToFront();
+            // popularBlock больше не отдельный слой: он живёт в потоке версий
             dot.BringToFront();
             lblStatus.BringToFront();
             verListBox.BringToFront();
@@ -7387,6 +7455,9 @@ partial class LauncherForm : Form
             if (view == ViewSkin) { foreach (Control c in skinUi) c.BringToFront(); AnimateSectionIn(skinUi); }
             if (view == ViewFriends) { foreach (Control c in friendsUi) c.BringToFront(); AnimateSectionIn(friendsUi); }
             if (view == ViewCapes) { foreach (Control c in capesUi) c.BringToFront(); AnimateSectionIn(capesUi); }
+            // «Гардероб» — два набора контролов на одном месте экрана:
+            // видимость выставляет переключатель вкладок раздела
+            if (view == ViewSkin || view == ViewCapes) { try { WardrobeApply(); } catch { } }
             // подложка активной секции должна накрывать кнопки ЧУЖИХ
             // секций, оставшиеся ниже её собственных кнопок. После цикла
             // выше верхние слои — контент активной секции в порядке
@@ -7806,11 +7877,14 @@ partial class LauncherForm : Form
     public void DebugClickNav(int v)
     {
         if (InvokeRequired) { Invoke(new Action<int>(DebugClickNav), v); return; }
+        // «Гардероб» — один пункт на два раздела. Клик по нему всегда
+        // открывает скины, поэтому запрошенную вкладку выставляем явно:
+        // иначе снимок «Плащей» показывал редактор скина.
+        if (v == ViewCapes) { ShowView(ViewCapes); return; }
+        if (v == ViewSkin) { ShowView(ViewSkin); return; }
         NavButton b = v == ViewNews ? navNews
                      : v == ViewMods ? navMods
-                     : v == ViewSkin ? navSkin
-                     : v == ViewFriends ? navFriends
-                     : v == ViewCapes ? navCapes : navHome;
+                     : v == ViewFriends ? navFriends : navHome;
         if (b != null) b.PerformClick();
         else SetStatus("NAV-FAIL: кнопки нет", false);
     }
@@ -8037,16 +8111,16 @@ partial class LauncherForm : Form
         if (navHome != null) navHome.SetSelected(v == ViewHome);
         if (navNews != null) navNews.SetSelected(v == ViewNews);
         if (navMods != null) navMods.SetSelected(v == ViewMods);
-        if (navSkin != null) navSkin.SetSelected(v == ViewSkin);
+        if (navSkin != null) navSkin.SetSelected(v == ViewSkin || v == ViewCapes);
         if (navFriends != null) navFriends.SetSelected(v == ViewFriends);
-        if (navCapes != null) navCapes.SetSelected(v == ViewCapes);
         try
         {
+            // «Гардероб» — один пункт меню для скинов и плащей.
             string vname = v == ViewNews ? "Новости"
                          : v == ViewMods ? "Моды"
-                         : v == ViewSkin ? "Скин"
-                         : v == ViewFriends ? "Друзья"
-                         : v == ViewCapes ? "Плащи" : "Главная";
+                         : v == ViewSkin ? "Гардероб"
+                         : v == ViewCapes ? "Гардероб"
+                         : v == ViewFriends ? "Друзья" : "Главная";
             Text = "Luxe Launcher " + Cfg.VersionLabel + " - " + vname;
             if (pageTitle != null) pageTitle.Text = vname;
         }
@@ -8055,9 +8129,9 @@ partial class LauncherForm : Form
         ApplyView();
         if (v == ViewNews) BuildNews();
         if (v == ViewMods) RefreshMods();
-        if (v == ViewSkin) SkinRefresh();
+        if (v == ViewSkin) { WardrobeSelectTab(0); SkinRefresh(); }
         if (v == ViewFriends) { SocialState(); FriendsLoad(); SignalTick(); }
-        if (v == ViewCapes) CapesLoad(false);
+        if (v == ViewCapes) { WardrobeSelectTab(1); CapesLoad(false); }
     }
 
 
@@ -8244,7 +8318,7 @@ partial class LauncherForm : Form
             row.BackColor = Ui.Card;
             row.Border = Ui.Line;
             row.HoverBack = Ui.SurfaceHi;
-            row.HoverBorder = Ui.Accent1;
+            row.HoverBorder = Ui.PrimeT;
             row.Animated = true;
             row.Glass = false;
             row.Location = new Point(12, y);
@@ -8439,7 +8513,7 @@ partial class LauncherForm : Form
             row.BackColor = Ui.Card;
             row.Border = Ui.Line;
             row.HoverBack = Ui.SurfaceHi;
-            row.HoverBorder = Ui.Accent1;
+            row.HoverBorder = Ui.PrimeT;
             row.Animated = true;
             row.Glass = false;
             row.Location = new Point(12, y);
@@ -8619,7 +8693,7 @@ partial class LauncherForm : Form
             tile.BackColor = Ui.Card;
             tile.Border = Ui.Line;
             tile.HoverBack = Ui.SurfaceHi;
-            tile.HoverBorder = Ui.Accent1;
+            tile.HoverBorder = Ui.PrimeT;
             tile.Animated = true;
             tile.Glass = false;
             tile.Location = new Point(x, 28);
@@ -8979,18 +9053,86 @@ partial class LauncherForm : Form
         }
     }
 
+    // Тип состояния: обычная работа, идёт подключение, сбой с retry.
+    // Раньше текст жил строкой без состояния: если сеть пропадала,
+    // «Подключаюсь…» висело вечно и понять, идёт ли работа, было нельзя.
+    enum StatusKind { Ok, Working, Fail }
+
     void SetStatus(string s, bool ok)
     {
         if (InvokeRequired) { Invoke(new Action<string, bool>(SetStatus), s, ok); return; }
+        SetStatus(s, ok, ok ? StatusKind.Ok : StatusKind.Fail);
+    }
+
+    void SetStatus(string s, bool ok, StatusKind kind)
+    {
+        if (InvokeRequired) { Invoke(new Action<string, bool, StatusKind>(SetStatus), s, ok, kind); return; }
+        if (lblStatus == null) return;
         lblStatus.Text = s;
-        dot.DotColor = ok ? Ui.Green : Ui.Orange;
-        // DoEvents убран: он реентрантно прокачивал очередь сообщений
-        // посреди фоновых Invoke'ов, текст и так перерисуется в этом же кадре
+        if (dot != null)
+        {
+            dot.DotColor = kind == StatusKind.Fail ? Ui.Red
+                         : (kind == StatusKind.Working ? Ui.Orange : Ui.Green);
+        }
+        if (btnRetry != null)
+        {
+            bool show = kind == StatusKind.Fail;
+            retryWanted = show;
+            if (btnRetry.Visible != show)
+            {
+                btnRetry.Visible = show;
+                // когда кнопка занимает место строки — сдвигаем строку правее
+                lblStatus.Location = new Point(show ? 157 : 45, 135);
+            }
+        }
+        StartStatusWatch(kind == StatusKind.Working);
     }
 
     void SetStatus(string s)
     {
         SetStatus(s, true);
+    }
+
+    // Сторож для «идёт работа»: если за 25 с состояние не сменилось,
+    // показываем сбой с «Повторить» — вместо вечной надписи. Раньше
+    // понять, идёт ли загрузка, было невозможно.
+    void StartStatusWatch(bool working)
+    {
+        try
+        {
+            if (statusWatch == null)
+            {
+                statusWatch = new System.Windows.Forms.Timer();
+                statusWatch.Interval = 25000;
+                statusWatch.Tick += delegate
+                {
+                    statusWatch.Stop();
+                    if (lblStatus != null && btnRetry != null && !btnRetry.Visible)
+                        SetStatus("Связь не отвечает", false, StatusKind.Fail);
+                };
+            }
+            statusWatch.Stop();
+            if (working) statusWatch.Start();
+        }
+        catch { }
+    }
+
+    // «Повторить»: перезапускает ровно то, что зависло. Без аккаунта
+    // открываем карточку входа — иначе повторять нечего.
+    void RetryConnection()
+    {
+        if (btnRetry != null) btnRetry.Visible = false;
+        if (lblStatus != null) lblStatus.Location = new Point(45, 135);
+        SetStatus("Подключаюсь к сервису…", true, StatusKind.Working);
+        try
+        {
+            if (!LuxeAccounts.LoggedIn) { OnAccount(null, EventArgs.Empty); return; }
+            SocialRelogin();
+        }
+        catch
+        {
+            try { LoadVersions(verLoadGen); } catch { }
+        }
     }
 
     void SetProg(int v, int m)
@@ -9058,7 +9200,7 @@ partial class LauncherForm : Form
     // медленный ответ старой вкладки больше не перезаписывает список.
     void LoadVersions(int gen)
     {
-        SetStatus("Получаю версии...", true);
+        SetStatus("Получаю версии…", true, StatusKind.Working);
         List<GridItem> items = new List<GridItem>();
         try
         {
@@ -9634,7 +9776,7 @@ partial class LauncherForm : Form
         p.BackColor = Ui.Card;
         p.Border = Ui.Line;
         p.HoverBack = Ui.CardHover;
-        p.HoverBorder = Ui.Accent1;
+        p.HoverBorder = Ui.PrimeT;
         p.Animated = true;
         p.Size = new Size(268, 186);
         p.Margin = new Padding(0, 0, 12, 12);
@@ -9642,6 +9784,28 @@ partial class LauncherForm : Form
         ModAvatar av = new ModAvatar();
         av.Seed = m.id;
         av.Text2 = Ui.Initials(m.title);
+        // Иконка с Modrinth приезжает фоном: пока её нет, рисуется
+        // градиентная плитка с инициалами. Когда приехала — карточка
+        // инвалидируется без перестройки списка.
+        try
+        {
+            ModAvatar avFinal = av;
+            Image ico = ModIcons.Get(m.id, m.iconUrl, delegate
+            {
+                try
+                {
+                    if (avFinal.IsDisposed || !avFinal.IsHandleCreated) return;
+                    avFinal.BeginInvoke((Action)delegate
+                    {
+                        Bitmap b = ModIcons.Get(mm.id, mm.iconUrl, null);
+                        if (b != null) { avFinal.Icon = b; avFinal.Invalidate(); }
+                    });
+                }
+                catch { }
+            });
+            if (ico != null) av.Icon = ico;
+        }
+        catch { }
         av.Location = new Point(16, 16);
         av.Size = new Size(48, 48);
         p.Controls.Add(av);
@@ -9925,6 +10089,16 @@ partial class LauncherForm : Form
             none.Location = new Point(12, 12);
             verList.Controls.Add(none);
         }
+
+        // «Популярные моды» — последний элемент того же потока. Одна
+        // прокрутка на всю страницу: блок едет вместе с карточками и
+        // больше не перекрывает последний ряд.
+        if (popularBlock != null && loaderTab == 0 && string.IsNullOrEmpty(filter))
+        {
+            popularBlock.Width = verList.ClientSize.Width;
+            BuildPopularMods();
+            verList.Controls.Add(popularBlock);
+        }
         verList.ResetScroll();
     }
 
@@ -9999,7 +10173,7 @@ partial class LauncherForm : Form
         p.GradFrom = Color.FromArgb(23, 27, 44);
         p.GradTo = Ui.Card;
         p.HoverBack = Ui.CardHover;
-        p.HoverBorder = Ui.Accent1;
+        p.HoverBorder = Ui.PrimeT;
         p.Animated = true;
         p.Size = new Size(cardW, cardH);
         p.Margin = new Padding(0, 0, gap, gap);
@@ -10625,6 +10799,32 @@ static class Program
 
         // ---------- автотесты хранилищ (не трогают реальные данные) ----------
         //   LuxeLauncher.exe --acc-test   — регистрация/вход/валидация
+        if (args.Length > 0 && args[0] == "--icons-test")
+        {
+            // Проверка загрузчика иконок: png и webp с Modrinth.
+            StringBuilder sb = new StringBuilder();
+            string[] urls = new string[] {
+                "https://cdn.modrinth.com/data/P7dR8mSH/icon.png",
+                "https://cdn.modrinth.com/data/AANobbMI/295862f4724dc3f78df3447ad6072b2dcd3ef0c9_96.webp",
+                "https://cdn.modrinth.com/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp" };
+            foreach (string u in urls)
+            {
+                string id = "test_" + (sb.Length % 97);
+                Bitmap b = null;
+                try { b = ModIcons.DebugFetch(u); } catch (Exception ex) { sb.AppendLine("EX " + ex.Message); }
+                sb.AppendLine(u.Substring(u.LastIndexOf('/') + 1) + " -> " +
+                    (b == null ? "FAIL " + ModIcons.LastError : b.Width + "x" + b.Height));
+                if (b != null) { try { b.Dispose(); } catch { } }
+            }
+            // сеть асинхронная: ждём чуть-чуть и повторяем чтение из кэша
+            for (int i = 0; i < 80; i++)
+            {
+                System.Threading.Thread.Sleep(200);
+                Application.DoEvents();
+            }
+            try { File.WriteAllText(Path.Combine(Cfg.BaseDir, "icons_test.txt"), sb.ToString(), Encoding.UTF8); } catch { }
+            return;
+        }
         if (args.Length > 0 && args[0] == "--acc-test")
         {
             string dir = Path.Combine(Path.GetTempPath(), "luxe_acc_test");

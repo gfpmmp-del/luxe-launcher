@@ -34,6 +34,9 @@ partial class LauncherForm
     Label skinStatusLbl;
     RoundedButton skinToolPen, skinToolErase, skinToolFill, skinToolPick;
     RoundedButton skinBtnClassic, skinBtnSlim;
+    // Вкладки «Гардероба»: 0 — скины, 1 — плащи
+    RoundedButton wardrobeTabSkin, wardrobeTabCape;
+    int wardrobeTab = 0;
     Panel skinSwatch;
     TextBox skinHex;
     string skinModel = "CLASSIC";
@@ -89,7 +92,7 @@ partial class LauncherForm
         Controls.Add(bg); skinUi.Add(bg);
 
         PixelLabel head = new PixelLabel();
-        head.Text = "Скин";
+        head.Text = "Гардероб";
         head.Font = Ui.Font(17, FontStyle.Bold);
         head.ForeColor = Ui.Txt;
         head.BackColor = Ui.Bg;
@@ -97,6 +100,15 @@ partial class LauncherForm
         head.Location = new Point(SecX, SecY);
         head.Size = new Size(400, 32);
         Controls.Add(head); skinUi.Add(head);
+
+        // Переключатель раздела: «Скины» и «Плащи» — две вкладки одного
+        // «Гардероба». Раньше это были отдельные пункты меню, хотя работают
+        // с одной сущностью игрока, и меню раздувалось.
+        wardrobeTabSkin = WardrobeChip("Скины", 0);
+        wardrobeTabCape = WardrobeChip("Плащи", 1);
+        Controls.Add(wardrobeTabSkin); skinUi.Add(wardrobeTabSkin);
+        Controls.Add(wardrobeTabCape); skinUi.Add(wardrobeTabCape);
+        WardrobePaintTabs();
 
         Label sub = new Label();
         sub.Text = "Нарисуй скин: с лицензией он уйдёт на аккаунт Microsoft, без лицензии — в Luxe";
@@ -762,6 +774,87 @@ partial class LauncherForm
             skinCanvas.Load(tex);
         }
         catch { skinCanvasSeeded = false; }
+    }
+
+    // ============================================================
+    //  ВКЛАДКИ «ГАРДЕРОБА»: СКИНЫ / ПЛАЩИ
+    // ============================================================
+
+    // Кнопка-вкладка в шапке раздела. Стиль совпадает с чипами фильтров
+    // плащей: активная — фиолетовый градиент (первичный акцент).
+    RoundedButton WardrobeChip(string text, int tab)
+    {
+        RoundedButton b = new RoundedButton();
+        b.Text = text;
+        b.Font = Ui.Font(8.5f, FontStyle.Bold);
+        b.Radius = 9;
+        b.BorderW = 0;
+        b.Size = new Size(TextRenderer.MeasureText(text, b.Font).Width + 30, 30);
+        b.Location = new Point(SecX + 132 + tab * (84 + 8), SecY + 2);
+        b.Click += delegate { WardrobeSelectTab(tab); };
+        return b;
+    }
+
+    void WardrobePaintTab(RoundedButton b, bool on)
+    {
+        if (b == null) return;
+        Color top = on ? Ui.PrimeT : Ui.SurfaceHi;
+        Color bot = on ? Ui.PrimeB : Ui.SurfaceHi;
+        b.Top = top;
+        b.Bottom = bot;
+        b.HoverTop = ControlPaint.Light(top, 0.12f);
+        b.HoverBottom = ControlPaint.Light(bot, 0.08f);
+        b.PressTop = ControlPaint.Dark(bot, 0.1f);
+        b.PressBottom = ControlPaint.Dark(bot, 0.2f);
+        b.ForeColor = on ? Color.White : Ui.Gray;
+        b.Invalidate();
+    }
+
+    void WardrobePaintTabs()
+    {
+        WardrobePaintTab(wardrobeTabSkin, wardrobeTab == 0);
+        WardrobePaintTab(wardrobeTabCape, wardrobeTab == 1);
+    }
+
+    // Переключение вкладки. Разделы — независимые наборы контролов
+    // (skinUi / capesUi), поэтому не пересобираем их: прячем один набор
+    // и показываем другой. Так переключение мгновенное, без перезагрузки
+    // каталога плащей и без потери несохранённого рисунка на холсте.
+    void WardrobeSelectTab(int t)
+    {
+        if (wardrobeTab == t) { WardrobePaintTabs(); return; }
+        wardrobeTab = t;
+        WardrobePaintTabs();
+        WardrobeApply();
+        if (t == 1 && capesCache == null) CapesLoad(false);
+    }
+
+    // Показ нужного набора контролов «Гардероба». Шапка и сами вкладки
+    // видны всегда — это хром раздела, а не его содержимое.
+    void WardrobeApply()
+    {
+        try
+        {
+            bool skins = wardrobeTab == 0;
+            if (skinUi != null)
+                foreach (Control c in skinUi)
+                    if (c != null && c != wardrobeTabSkin && c != wardrobeTabCape)
+                        c.Visible = skins;
+            if (capesUi != null)
+                foreach (Control c in capesUi)
+                    if (c != null)
+                        // у каталога плащей своя шапка и подпись — они
+                        // дублировали бы общий заголовок «Гардероб»
+                        c.Visible = !skins && c.Name != "capeChrome";
+            // шапка и переключатель всегда сверху: у плащей длинный
+            // список, и без BringToFront он накрывал вкладки
+            if (skinUi != null)
+                foreach (Control c in skinUi)
+                    if (c is PixelLabel) { c.Visible = true; c.BringToFront(); break; }
+            if (wardrobeTabSkin != null) { wardrobeTabSkin.Visible = true; wardrobeTabSkin.BringToFront(); }
+            if (wardrobeTabCape != null) { wardrobeTabCape.Visible = true; wardrobeTabCape.BringToFront(); }
+        }
+        catch { }
     }
 
     void SkinRefresh()

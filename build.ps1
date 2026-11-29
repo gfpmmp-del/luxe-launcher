@@ -20,7 +20,7 @@ $png  = Join-Path $proj "assets\art\logo_v3.png"
 $fontsDir = Join-Path $proj "fonts"
 $photo = Join-Path $proj "assets\artem.jpg"
 
-$sources = @("Platform.cs", "Launcher.cs", "Theme.cs", "Chrome.cs", "Artem.cs", "ArtemFlow.cs", "Auth.cs", "Accounts.cs", "Mascot.cs", "AccountUi.cs", "Skin.cs", "Skin3D.cs", "Social.cs", "Together.cs", "CapeMod.cs", "PlayerSkin.cs", "SitFigure.cs", "Settings.cs", "AiClient.cs", "WebSearch.cs", "Assistant.cs")
+$sources = @("Platform.cs", "Launcher.cs", "Theme.cs", "Chrome.cs", "Artem.cs", "ArtemFlow.cs", "Auth.cs", "Accounts.cs", "Mascot.cs", "AccountUi.cs", "Skin.cs", "Skin3D.cs", "Social.cs", "Together.cs", "CapeMod.cs", "PlayerSkin.cs", "SitFigure.cs", "Settings.cs", "AiClient.cs", "WebSearch.cs", "Assistant.cs", "ModIcons.cs")
 foreach ($s in $sources) {
     if (-not (Test-Path (Join-Path $proj $s))) {
         Write-Host "НЕТ ФАЙЛА ИСХОДНИКА: $s" -ForegroundColor Red; exit 1
@@ -83,6 +83,9 @@ $cscArgs = @(
 ) + $defs + @(
   "/out:`"$tmp\Luxe.exe`"",
   "/win32icon:`"$tmp\logo.ico`"",
+  # Манифест с supportedOS: без него Windows не отдаёт приложению
+  # современные кодеки WIC, и WebP-иконки модов не декодируются.
+  "/win32manifest:`"$proj\app.manifest`"",
   "/resource:`"$tmp\logo.png`",logo.png",
   "/resource:`"$tmp\logo.ico`",logo.ico",
   "/resource:`"$fontsDir\Inter-Regular.ttf`",Inter-Regular.ttf",
@@ -93,6 +96,15 @@ $cscArgs = @(
   "/r:System.Web.Extensions.dll", "/r:System.IO.Compression.dll",
   "/r:System.IO.Compression.FileSystem.dll"
 )
+# WPF-декодер картинок: нужен для WebP-иконок Modrinth, которых нет
+# в GDI+. Сборки лежат в GAC, поэтому путь указываем явно.
+$pcore = "C:\Windows\Microsoft.Net\assembly\GAC_64\PresentationCore\v4.0_4.0.0.0__31bf3856ad364e35\PresentationCore.dll"
+$wbase = "C:\Windows\Microsoft.Net\assembly\GAC_MSIL\WindowsBase\v4.0_4.0.0.0__31bf3856ad364e35\WindowsBase.dll"
+$xaml  = "C:\Windows\Microsoft.Net\assembly\GAC_MSIL\System.Xaml\v4.0_4.0.0.0__b77a5c561934e089\System.Xaml.dll"
+foreach ($ref in @(@($pcore, "PresentationCore"), @($wbase, "WindowsBase"), @($xaml, "System.Xaml"))) {
+    if (Test-Path $ref[0]) { $cscArgs += "/r:`"$($ref[0])`"" }
+    else { Write-Host "ВНИМАНИЕ: нет сборки $($ref[1]) — WebP-иконки будут без картинок" -ForegroundColor Yellow }
+}
 # ресурсы фото: имя ресурса = имя файла (копии лежат в $tmp —
 # csc не понимает кириллицу в пути)
 if (Test-Path $artDir) {

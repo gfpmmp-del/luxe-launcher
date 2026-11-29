@@ -69,6 +69,10 @@ static class SitFigure
         public Rectangle Tex;
         public bool Overlay;
         public Xf[] Chain;             // от внешнего сустава к внутреннему
+        public Bitmap Src;             // своя текстура (накидка), иначе скин
+        public bool FlipX;             // развернуть текстуру по горизонтали
+        public bool Solid;             // заливка цветом (торцы накидки)
+        public Color SolidColor;
     }
 
     static List<Face> faces;
@@ -115,6 +119,10 @@ static class SitFigure
         Leg(-4.15f, 0.35f, 0, 32, true, hipR, kneeR, torso);
         Leg(-0.1f, 3.9f, 16, 48, false, hipL, kneeL, torso);
         Leg(-0.35f, 4.15f, 0, 48, true, hipL, kneeL, torso);
+
+        // накидка-плащ за спиной (отдельная текстура, не скин)
+        if (capeTex == null) capeTex = MakeCape();
+        CapeBox(new Xf[] { torso });
 
         builtFor = tex;
         builtSlim = slim;
@@ -178,6 +186,184 @@ static class SitFigure
         f.Overlay = over;
         f.Chain = chain;
         faces.Add(f);
+    }
+
+    // Грань со своей текстурой (накидка) — тот же конвейер, но источник
+    // картинки задаётся вручную.
+    static void QuadTex(V3 a, V3 b, V3 c, V3 d, Rectangle tex, bool flip,
+                        bool over, Xf[] chain)
+    {
+        if (tex.Width <= 0 || tex.Height <= 0) return;
+        Face f = new Face();
+        f.A = a; f.B = b; f.C = c; f.D = d;
+        f.Tex = tex;
+        f.Overlay = over;
+        f.Chain = chain;
+        f.Src = capeTex;
+        f.FlipX = flip;
+        faces.Add(f);
+    }
+
+    // Торец накидки: тонкая грань, залитая цветом тени.
+    static void QuadSolid(V3 a, V3 b, V3 c, V3 d, Color col, Xf[] chain)
+    {
+        Face f = new Face();
+        f.A = a; f.B = b; f.C = c; f.D = d;
+        f.Chain = chain;
+        f.Solid = true;
+        f.SolidColor = col;
+        faces.Add(f);
+    }
+
+    // Накидка-плащ за спиной: в скин-развёртку 64x64 она не влезает,
+    // поэтому это отдельная текстура с фиолетовым градиентом и короной —
+    // именно она делает силуэт фигуры узнаваемым, как в референсе.
+    static Bitmap capeTex;
+
+    static void CapeBox(Xf[] chain)
+    {
+        // Плащ: узко на плечах, к подолу расходится и заканчивается на
+        // бедре — как на витрине-референсе.
+        //
+        // Рисуется ОДНОЙ трапецией. Пробовал набирать полотнище из
+        // вертикальных колонок, чтобы провесить подол, — между колонками
+        // появлялись тёмные швы от антиалиасинга клипов, и плащ
+        // распадался на полосы. Цельная грань важнее изгиба подола.
+        float tw = 4.7f;   // полуширина на плечах
+        float bw = 7.4f;   // полуширина на подоле
+        float y1 = 23.6f;  // линия плеч
+        float y0 = 5.2f;   // подол на бедре — под ним читаются ноги
+        float z0 = -3.0f;  // наружная плоскость
+        float z1 = -2.55f; // изнанка (толщина ткани)
+        Color edge = Color.FromArgb(255, 60, 24, 126);
+        Color edgeD = Color.FromArgb(255, 40, 12, 92);
+
+        // Наружная грань: порядок вершин даёт нормаль -Z (наружу от
+        // тела), поэтому текстурные оси зеркалим (FlipX), чтобы корона
+        // не оказалась перевёрнутой.
+        QuadTex(new V3(tw, y1, z0), new V3(-tw, y1, z0),
+                new V3(bw, y0, z0), new V3(-bw, y0, z0),
+                new Rectangle(0, 0, capeTex.Width, capeTex.Height), true, false, chain);
+
+        // изнанка и торцы — плоские заливки, видны только на довороте
+        QuadSolid(new V3(-tw, y1, z1), new V3(tw, y1, z1),
+                  new V3(-bw, y0, z1), new V3(bw, y0, z1), edgeD, chain);
+        QuadSolid(new V3(-tw, y1, z0), new V3(-tw, y1, z1),
+                  new V3(-bw, y0, z0), new V3(-bw, y0, z1), edge, chain);
+        QuadSolid(new V3(tw, y1, z1), new V3(tw, y1, z0),
+                  new V3(bw, y0, z1), new V3(bw, y0, z0), edge, chain);
+        QuadSolid(new V3(-tw, y1, z0), new V3(tw, y1, z0),
+                  new V3(-tw, y1, z1), new V3(tw, y1, z1), edge, chain);
+        QuadSolid(new V3(-bw, y0, z0), new V3(bw, y0, z0),
+                  new V3(-bw, y0, z1), new V3(bw, y0, z1), edgeD, chain);
+    }
+
+    // Текстура накидки: вертикальный фиолетовый градиент, складки,
+    // светлая кромка справа (в кадре — солнце) и корона по центру.
+    static Bitmap MakeCape()
+    {
+        int W = 120, H = 228;
+        Bitmap b = new Bitmap(W, H, PixelFormat.Format32bppArgb);
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle full = new Rectangle(0, 0, W, H);
+            // Как на витрине-референсе: сверху ткань тёмная (уходит в тень
+            // плеч), ближе к подолу разгорается насыщенным фиолетовым.
+            // Раньше градиент был перевёрнут — плащ светился сверху и
+            // выглядел плоской светлой плитой. Красную составляющую
+            // держим низкой, иначе плащ уходит в розовый.
+            using (LinearGradientBrush lg = new LinearGradientBrush(full,
+                Color.FromArgb(255, 40, 4, 104), Color.FromArgb(255, 132, 46, 252), 90f))
+            {
+                ColorBlend cb = new ColorBlend(5);
+                cb.Colors = new Color[] {
+                    Color.FromArgb(255, 32, 2, 84),
+                    Color.FromArgb(255, 52, 8, 132),
+                    Color.FromArgb(255, 78, 14, 196),
+                    Color.FromArgb(255, 106, 28, 240),
+                    Color.FromArgb(255, 140, 54, 255) };
+                cb.Positions = new float[] { 0f, 0.26f, 0.54f, 0.80f, 1f };
+                lg.InterpolationColors = cb;
+                g.FillRectangle(lg, full);
+            }
+
+            // мягкие складки ткани
+            using (SolidBrush fb = new SolidBrush(Color.FromArgb(56, 20, 2, 52)))
+            {
+                g.FillPolygon(fb, new PointF[] {
+                    new PointF(W * 0.14f, H), new PointF(W * 0.34f, H),
+                    new PointF(W * 0.44f, 0), new PointF(W * 0.26f, 0) });
+                g.FillPolygon(fb, new PointF[] {
+                    new PointF(W * 0.60f, H), new PointF(W * 0.80f, H),
+                    new PointF(W * 0.70f, 0), new PointF(W * 0.54f, 0) });
+            }
+            // светлая складка между теневыми — объём ткани
+            using (SolidBrush lb = new SolidBrush(Color.FromArgb(52, 178, 118, 255)))
+                g.FillPolygon(lb, new PointF[] {
+                    new PointF(W * 0.38f, H), new PointF(W * 0.50f, H),
+                    new PointF(W * 0.56f, 0), new PointF(W * 0.46f, 0) });
+
+            // светлая кромка справа — от «солнца» в кадре
+            Rectangle rim = new Rectangle(W - W / 4, 0, W / 4, H);
+            using (LinearGradientBrush rb = new LinearGradientBrush(rim,
+                Color.FromArgb(0, 214, 186, 255), Color.FromArgb(140, 226, 204, 255), 0f))
+                g.FillRectangle(rb, rim);
+
+            // низ чуть темнее — объём
+            using (LinearGradientBrush bb = new LinearGradientBrush(
+                new Rectangle(0, H - H / 6, W, H / 6),
+                Color.FromArgb(0, 0, 0, 0), Color.FromArgb(110, 18, 0, 56), 90f))
+                g.FillRectangle(bb, 0, H - H / 6, W, H / 6);
+
+            // корона сидит на СВЕТЛОЙ части полотнища: выше она уходит в
+            // тёмную тень плеч и читается как вырез, а не нашивка
+            DrawCrown(g, W * 0.5f, H * 0.30f, W * 0.58f, H * 0.26f);
+        }
+        return b;
+    }
+
+    static void DrawCrown(Graphics g, float cx, float ty, float wid, float hgt)
+    {
+        // Классическая корона: обод + три зубца (центральный выше).
+        // В референсе она нарисована неоновым фиолетовым и слегка светится
+        // на ткани — поэтому рисуем подложку-свечение, а не плоскую
+        // нашивку: бледная лаванда на ярком плаще выглядела «наклейкой».
+        float hw = wid * 0.5f;
+        float bandY = ty + hgt * 0.62f;      // верх обода
+        float baseY = ty + hgt;              // низ обода
+        PointF[] p = new PointF[] {
+            new PointF(cx - hw, baseY),
+            new PointF(cx - hw, bandY),
+            new PointF(cx - hw * 0.80f, ty + hgt * 0.16f), // левый зубец
+            new PointF(cx - hw * 0.45f, ty + hgt * 0.50f), // впадина
+            new PointF(cx, ty),                            // центральный зубец
+            new PointF(cx + hw * 0.45f, ty + hgt * 0.50f), // впадина
+            new PointF(cx + hw * 0.80f, ty + hgt * 0.16f), // правый зубец
+            new PointF(cx + hw, bandY),
+            new PointF(cx + hw, baseY),
+        };
+
+        // свечение: несколько расширяющихся обводок с падающей альфой
+        for (int i = 3; i >= 1; i--)
+        {
+            using (Pen glow = new Pen(Color.FromArgb(30 + 18 * (3 - i), 196, 120, 255), i * 3f))
+            {
+                glow.LineJoin = LineJoin.Round;
+                g.DrawPolygon(glow, p);
+            }
+        }
+
+        using (LinearGradientBrush lb = new LinearGradientBrush(
+            new RectangleF(cx - hw, ty, wid, hgt),
+            Color.FromArgb(252, 214, 176, 255),
+            Color.FromArgb(240, 154, 78, 250), 90f))
+            g.FillPolygon(lb, p);
+        using (Pen pen = new Pen(Color.FromArgb(150, 118, 40, 214), 1.2f))
+            g.DrawPolygon(pen, p);
+        // тёмная полоса-обод внизу короны
+        using (SolidBrush bb = new SolidBrush(Color.FromArgb(96, 74, 18, 158)))
+            g.FillRectangle(bb, cx - hw, bandY, wid, baseY - bandY);
     }
 
     // Таз модели (y=12) садится на верх камня. Камень рисуется
@@ -290,11 +476,12 @@ static class SitFigure
 
         Pose(t);
 
-        // камера: чуть справа и сверху — видно лицо и посадку.
-        // yaw положительный, как в Skin3D (при 22° лицо повёрнуто к нам);
-        // при отрицательном видно затылок.
-        float yaw = 22f * (float)Math.PI / 180f;
-        float pitch = 8f * (float)Math.PI / 180f;
+        // камера: почти строго со спины (как на витрине-референсе, где
+        // виден затылок и плащ), лишь с лёгким доворотом, чтобы силуэт
+        // не был плоским. Проекция ортографическая: голова остаётся
+        // ровным кубом, без перспективного перекоса.
+        float yaw = 203f * (float)Math.PI / 180f;
+        float pitch = 6f * (float)Math.PI / 180f;
         float cyaw = (float)Math.Cos(yaw), syaw = (float)Math.Sin(yaw);
         float cp = (float)Math.Cos(pitch), sp = (float)Math.Sin(pitch);
 
@@ -377,13 +564,38 @@ static class SitFigure
 
         InterpolationMode oldI = g.InterpolationMode;
         PixelOffsetMode oldP = g.PixelOffsetMode;
-        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        InterpolationMode curI = InterpolationMode.NearestNeighbor;
+        g.InterpolationMode = curI;
         g.PixelOffsetMode = PixelOffsetMode.Half;
 
         for (int i = 0; i < list.Count; i++)
         {
             PF q = list[i];
             float br = q.Bright;
+
+            // торец накидки — просто заливка цветом, без текстуры
+            if (q.F.Solid)
+            {
+                int cr = (int)(q.F.SolidColor.R * br); if (cr > 255) cr = 255;
+                int cg = (int)(q.F.SolidColor.G * br); if (cg > 255) cg = 255;
+                int cb = (int)(q.F.SolidColor.B * br); if (cb > 255) cb = 255;
+                SmoothingMode osm = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb(q.F.SolidColor.A, cr, cg, cb)))
+                    g.FillPolygon(sb, new PointF[] { q.P[0], q.P[1], q.P[3], q.P[2] });
+                g.SmoothingMode = osm;
+                continue;
+            }
+
+            // накидка нарисована градиентом (не пиксель-арт), поэтому её
+            // растягиваем сглаженно — на NearestNeighbor градиент и корона
+            // рассыпались в крупные «квадраты-буквы». Скин остаётся
+            // NearestNeighbor: так сохраняется пиксельный стиль Minecraft.
+            InterpolationMode want = q.F.Src != null
+                ? InterpolationMode.HighQualityBicubic
+                : InterpolationMode.NearestNeighbor;
+            if (want != curI) { g.InterpolationMode = want; curI = want; }
+
             ColorMatrix cm = new ColorMatrix(new float[][]
             {
                 new float[] { br, 0, 0, 0, 0 },
@@ -396,16 +608,84 @@ static class SitFigure
             {
                 ia.SetColorMatrix(cm);
                 ia.SetWrapMode(WrapMode.TileFlipXY);
-                try
+
+                if (q.F.Src != null)
                 {
-                    g.DrawImage(tex, new PointF[] { q.P[0], q.P[1], q.P[2] },
-                        q.F.Tex, GraphicsUnit.Pixel, ia);
+                    // Плащ — трапеция: 4-й угол не выводится из трёх,
+                    // поэтому DrawImage по 3 точкам (параллелограмм) его
+                    // ломает. Рисуем двумя треугольниками: каждый —
+                    // точное аффинное отображение текстуры с клипом.
+                    DrawTexturedQuad(g, q.F.Src, q.P, q.F.Tex, q.F.FlipX, ia);
                 }
-                catch { }
+                else
+                {
+                    // Тело: все грани — параллелограммы (ортопроекция),
+                    // для них 3-точечный DrawImage точен.
+                    PointF[] tri = new PointF[] { q.P[0], q.P[1], q.P[2] };
+                    try { g.DrawImage(tex, tri, q.F.Tex, GraphicsUnit.Pixel, ia); }
+                    catch { }
+                }
             }
         }
         g.InterpolationMode = oldI;
         g.PixelOffsetMode = oldP;
+    }
+
+    // Рисует текстурированный четырёхугольник точно по его форме:
+    // разбивает на два треугольника, для каждого строит аффинное
+    // преобразование «пиксели текстуры -> экран» и обрезает по контуру.
+    // Нужен для плаща-трапеции, которую DrawImage по 3 точкам не умеет.
+    static void DrawTexturedQuad(Graphics g, Bitmap src, PointF[] p,
+                                 Rectangle tex, bool flipX, ImageAttributes ia)
+    {
+        float tx = tex.X, ty = tex.Y, tw = tex.Width, th = tex.Height;
+        float u0 = tx, u1 = tx + tw;
+        if (flipX) { float t = u0; u0 = u1; u1 = t; }
+        float v0 = ty, v1 = ty + th;
+
+        GraphicsState st = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        // треугольник 1: P0,P1,P3  и  UV(00,10,11)
+        FillTexTri(g, src, tex, ia,
+            new PointF[] { p[0], p[1], p[3] },
+            new PointF[] { new PointF(u0, v0), new PointF(u1, v0), new PointF(u1, v1) });
+        // треугольник 2: P0,P3,P2  и  UV(00,11,01)
+        FillTexTri(g, src, tex, ia,
+            new PointF[] { p[0], p[3], p[2] },
+            new PointF[] { new PointF(u0, v0), new PointF(u1, v1), new PointF(u0, v1) });
+
+        g.Restore(st);
+    }
+
+    static void FillTexTri(Graphics g, Bitmap src, Rectangle tex, ImageAttributes ia,
+                           PointF[] d, PointF[] uv)
+    {
+        float du = (uv[1].X - uv[0].X) * (uv[2].Y - uv[0].Y) - (uv[2].X - uv[0].X) * (uv[1].Y - uv[0].Y);
+        if (Math.Abs(du) < 0.0001f) return;
+
+        float a = ((d[1].X - d[0].X) * (uv[2].Y - uv[0].Y) - (d[2].X - d[0].X) * (uv[1].Y - uv[0].Y)) / du;
+        float b = ((uv[1].X - uv[0].X) * (d[2].X - d[0].X) - (uv[2].X - uv[0].X) * (d[1].X - d[0].X)) / du;
+        float c = d[0].X - a * uv[0].X - b * uv[0].Y;
+
+        float dd = ((d[1].Y - d[0].Y) * (uv[2].Y - uv[0].Y) - (d[2].Y - d[0].Y) * (uv[1].Y - uv[0].Y)) / du;
+        float e = ((uv[1].X - uv[0].X) * (d[2].Y - d[0].Y) - (uv[2].X - uv[0].X) * (d[1].Y - d[0].Y)) / du;
+        float f = d[0].Y - dd * uv[0].X - e * uv[0].Y;
+
+        GraphicsState st = g.Save();
+        using (GraphicsPath tri = new GraphicsPath())
+        {
+            tri.AddPolygon(d);
+            g.SetClip(tri, CombineMode.Intersect);
+            using (Matrix m = new Matrix(a, dd, b, e, c, f))
+            {
+                g.MultiplyTransform(m);
+                Rectangle dst = new Rectangle(0, 0, src.Width, src.Height);
+                try { g.DrawImage(src, dst, 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia); }
+                catch { }
+            }
+        }
+        g.Restore(st);
     }
 
     class PF

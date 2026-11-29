@@ -490,7 +490,12 @@ partial class LauncherForm
     List<Control> friendsUi = new List<Control>();
     List<Control> capesUi = new List<Control>();
     NavButton navFriends;
-    NavButton navCapes;
+    NavButton navCapes;   // не используется: плащи переехали во вкладку «Гардероба»
+    // Сгруппированное меню: подписи блоков и размеры групп нужны
+    // LayoutNav(), чтобы честно посчитать высоту всего списка.
+    List<Label> navCaps = new List<Label>();
+    List<int> navGroupSizes = new List<int>();
+    int navGroupsSeen = 0;
     List<NavButton> navList = new List<NavButton>();
 
     DarkFlowPanel friendsList;
@@ -1265,6 +1270,9 @@ partial class LauncherForm
         head.AutoSize = false;
         head.Location = new Point(SecX, SecY);
         head.Size = new Size(400, 32);
+        // своя шапка у плащей не нужна: заголовок общий, «Гардероб».
+        // Помечаем как chrome, чтобы WardrobeApply его скрывал.
+        head.Name = "capeChrome";
         Controls.Add(head); capesUi.Add(head);
 
         Label sub = new Label();
@@ -1276,6 +1284,7 @@ partial class LauncherForm
         sub.Location = new Point(SecX, SecY + 34);
         sub.Size = new Size(820, 20);
         sub.AutoEllipsis = true;
+        sub.Name = "capeChrome";   // общая подпись раздела не нужна
         Controls.Add(sub); capesUi.Add(sub);
         capesSub = sub;
 
@@ -1807,25 +1816,57 @@ partial class LauncherForm
 
     // Раскладка левого меню: пунктов стало больше, и на низком окне они
     // наезжали на «Аккаунты»/«Настройки». Ужимаем шаг под высоту окна.
+    // Раскладка сгруппированного меню. Пункты разбиты на блоки с
+    // подписями («ЛАУНЧЕР», «КОНТЕНТ», «СОЦИУМ»), поэтому считать
+    // позиции формулой top + i*step больше нельзя: заголовки групп
+    // занимают собственные строки, и пункт после них наезжал на подпись.
+    // Здесь идём по списку групп и суммируем высоты по факту.
     void LayoutNav()
     {
         try
         {
             if (navList.Count == 0) return;
-            int top = 150;
-            int bottom = ClientSize.Height - 168;      // выше кнопки «Аккаунты»
-            int step = 46;
-            // Шаг обязан укладывать ВЕСЬ список выше bottom. Раньше условие
-            // сравнивало свободное место с count*38, а высота пункта была
-            // step-4=42: при 680 последний пункт уходил на Y=518 и наезжал
-            // на кнопки «Настройки»/«Аккаунты» (Y=528).
+            int top = 146;
+            int bottom = ClientSize.Height - 168;   // выше кнопки «Аккаунты»
+            const int H = 40;                       // высота пункта
+            const int GAP = 4;                      // зазор между пунктами
+            const int CAPH = 14;                    // высота подписи группы
+            const int CAPGAP = 6;                   // зазор до первого пункта
+
+            // занимаемое место: все пункты + все подписи + зазоры
+            int blocks = navGroupsSeen;
+            int need = navList.Count * (H + GAP) + blocks * (CAPH + CAPGAP);
             int avail = bottom - top;
-            int maxStep = avail > 0 ? avail / navList.Count : 0;
-            if (maxStep < step) step = Math.Max(28, maxStep);
-            for (int i = 0; i < navList.Count; i++)
+            int gap = GAP;
+            // на низком окне сначала поджимаем зазоры, потом высоту пунктов
+            if (need > avail && navList.Count > 0)
             {
-                navList[i].Height = Math.Max(24, step - 4);
-                navList[i].Top = top + i * step;
+                gap = 0;
+                need = navList.Count * H + blocks * (CAPH + CAPGAP);
+            }
+            int itemH = H;
+            if (need > avail && navList.Count > 0)
+            {
+                int spare = avail - blocks * (CAPH + CAPGAP);
+                itemH = Math.Max(26, spare / navList.Count);
+                if (itemH < 26) itemH = 26;
+            }
+
+            int y = top;
+            int idx = 0;
+            for (int gi = 0; gi < Math.Min(blocks, navCaps.Count); gi++)
+            {
+                Label cap = navCaps[gi];
+                if (cap != null) cap.Top = y;
+                y += CAPH + CAPGAP;
+                int count = gi < navGroupSizes.Count ? navGroupSizes[gi] : 0;
+                for (int k = 0; k < count && idx < navList.Count; k++, idx++)
+                {
+                    navList[idx].Height = itemH;
+                    navList[idx].Top = y;
+                    y += itemH + gap;
+                }
+                y += 4;   // отбивка между группами
             }
         }
         catch { }
