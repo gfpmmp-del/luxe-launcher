@@ -31,7 +31,7 @@ static class Cfg
     public const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
     public const string JavaJreUrl = "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse";
     public const string JavaJdkUrl = "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse";
-    public const string AppVersion = "4.0.1";
+    public const string AppVersion = "4.1.0";
 #if ARTYOM
     // Подарочный билд для Артёма: собирается ключом /define:ARTYOM
     public const bool GiftBuild = true;
@@ -5502,6 +5502,17 @@ static class NewsData
 {
     public static readonly NewsItem[] All = new NewsItem[]
     {
+        new NewsItem { ver = "4.1.0", title = "Живые обложки, вращаемый скин и чистый интерфейс", lines = new string[] {
+            "Обложки карточек версий — настоящие скриншоты Minecraft вместо нарисованных силуэтов",
+            "Бейдж загрузчика теперь цветной: Vanilla, Fabric, Forge, NeoForge, Quilt, OptiFine",
+            "Скин на главной витрине можно крутить мышью — с инерцией и возвратом ракурса",
+            "Иконки модов грузятся с Modrinth по-настоящему, включая WebP: одинаковых коробок больше нет",
+            "Меню сгруппировано в три блока, «Скины» и «Плащи» объединены в «Гардероб» с вкладками",
+            "Одна прокрутка вместо двух: блок «Популярные моды» больше не обрезает последний ряд",
+            "Убран чёрный квадрат под логотипом и лишняя лента новостей с главной",
+            "Статусы связи: подключение, подключено, ошибка с кнопкой «Повторить»",
+            "Контраст мелкого текста повышен до WCAG AA, бирюза осталась только у ссылок и статусов",
+            "Кнопки и наведение плавнее: единые длительности 150–300 мс и точный таймер анимаций" } },
         new NewsItem { ver = "4.0.0", title = "Стеклянный интерфейс, аккаунты Luxe и маскот", lines = new string[] {
             "Новый стеклянный стиль: аврора в сайдбаре, градиентные карточки и мягкие блики",
             "Аккаунты лаунчера: вход и регистрация по нику (3–16) и паролю (4–16)",
