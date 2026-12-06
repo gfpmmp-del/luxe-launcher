@@ -1,46 +1,46 @@
-{
-    "version":  "4.0.1",
-    "url":  "https://github.com/gfpmmp-del/luxe-launcher/releases/download/v4.0.1/Luxe.Launcher.exe",
-    "size":  2703872,
-    "notes":  "4.0.1: карточки версий как в референсе (номер под обложкой, статус строкой с галочкой, разные яркие обложки), фиолетовый первичный акцент во всём интерфейсе, индикатор обновления в нижней панели.",
-    "mandatory":  false,
-    "modpacks":  [
-                     {
-                         "id":  "1.21.4-fabric-modpack",
-                         "name":  "Luxe Visuals",
-                         "mc":  "1.21.4",
-                         "loader":  "fabric",
-                         "type":  "visual",
-                         "gameDir":  ".minecraft-1214-modpack",
-                         "mods":  [
-                                      {
-                                          "file":  "fabric-api-0.119.4-1.21.4.jar",
-                                          "url":  "https://cdn.modrinth.com/data/P7dR8mSH/versions/p96k10UR/fabric-api-0.119.4%2B1.21.4.jar"
-                                      },
-                                      {
-                                          "file":  "quantum-client-1.0.0.jar",
-                                          "size":  19055040,
-                                          "url":  "https://github.com/gfpmmp-del/luxe-launcher/releases/download/mods-v2/quantum-client-1.0.0.jar"
-                                      }
-                                  ]
-                     },
-                     {
-                         "id":  "1.21.11-fabric-wexside",
-                         "name":  "Wexside Client",
-                         "mc":  "1.21.11",
-                         "loader":  "fabric",
-                         "type":  "crack",
-                         "gameDir":  ".minecraft-wexside",
-                         "mods":  [
-                                      {
-                                          "file":  "fabric-api-0.141.6-1.21.11.jar",
-                                          "url":  "https://cdn.modrinth.com/data/P7dR8mSH/versions/6qAuTtLR/fabric-api-0.141.6%2B1.21.11.jar"
-                                      },
-                                      {
-                                          "file":  "wexside-cracked-1.21.11.jar",
-                                          "url":  "https://github.com/gfpmmp-del/luxe-launcher/releases/download/mods-v1/wexside-cracked-1.21.11.jar"
-                                      }
-                                  ]
-                     }
-                 ]
+﻿{
+    "version": "4.1.0",
+    "url": "https://github.com/gfpmmp-del/luxe-launcher/releases/download/v4.1.0/Luxe.Launcher.exe",
+    "size": 3141632,
+    "notes": "4.1.0: настоящие скриншоты Minecraft на обложках карточек и цветные бейджи загрузчиков; скин на главной витрине вращается мышью; меню сгруппировано, «Скины» и «Плащи» объединены в «Гардероб»; убраны чёрный квадрат под логотипом и лишняя лента новостей; реальные иконки модов с Modrinth; одна прокрутка вместо двух; статусы связи с кнопкой «Повторить»; контраст мелкого текста до WCAG AA; плавнее анимации и отклик кнопок.",
+    "mandatory": false,
+    "modpacks": [
+        {
+            "id": "1.21.4-fabric-modpack",
+            "name": "Luxe Visuals",
+            "mc": "1.21.4",
+            "loader": "fabric",
+            "type": "visual",
+            "gameDir": ".minecraft-1214-modpack",
+            "mods": [
+                {
+                    "file": "fabric-api-0.119.4-1.21.4.jar",
+                    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/p96k10UR/fabric-api-0.119.4%2B1.21.4.jar"
+                },
+                {
+                    "file": "quantum-client-1.0.0.jar",
+                    "size": 19055040,
+                    "url": "https://github.com/gfpmmp-del/luxe-launcher/releases/download/mods-v2/quantum-client-1.0.0.jar"
+                }
+            ]
+        },
+        {
+            "id": "1.21.11-fabric-wexside",
+            "name": "Wexside Client",
+            "mc": "1.21.11",
+            "loader": "fabric",
+            "type": "crack",
+            "gameDir": ".minecraft-wexside",
+            "mods": [
+                {
+                    "file": "fabric-api-0.141.6-1.21.11.jar",
+                    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/6qAuTtLR/fabric-api-0.141.6%2B1.21.11.jar"
+                },
+                {
+                    "file": "wexside-cracked-1.21.11.jar",
+                    "url": "https://github.com/gfpmmp-del/luxe-launcher/releases/download/mods-v1/wexside-cracked-1.21.11.jar"
+                }
+            ]
+        }
+    ]
 }
